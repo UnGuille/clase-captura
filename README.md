@@ -25,6 +25,8 @@ Esto crea un entorno `.venv` junto al programa e instala sus dependencias. No gr
 3. `small` es el valor inicial. Puedes elegir tiny, base, medium, large-v3-turbo o large-v3 según tu memoria y la precisión que necesites.
 4. Pulsa **Guardar y detectar fuentes** para listar micrófonos, salidas de audio y modelos locales de Ollama. Esta acción enumera dispositivos; no graba una muestra.
 
+Si falta el modelo o su descarga está incompleta, se detecta antes de iniciar NVIDIA/CPU o crear un proyecto nuevo. El panel muestra un aviso en español y el botón **Descargar modelo**. Pulsa ese botón, confirma la descarga y espera a que termine; después vuelve a pulsar **Transcribir**. También puedes descargarlo desde Ajustes. No se descargan pesos automáticamente al intentar transcribir. Los detalles técnicos de un fallo quedan en el registro del trabajo.
+
 Python: https://www.python.org/downloads/windows/ · AutoHotkey: https://www.autohotkey.com/
 
 ## Grabar una clase
@@ -50,6 +52,12 @@ En el panel grande aparece un indicador de nivel combinado de audio. Si permanec
 | Ctrl + Alt + F10 | Plegar o expandir |
 
 El menú del icono de bandeja permite recuperar la ventana. Las posiciones se ajustan al área de una pantalla conectada al abrir el panel.
+
+## Cambiar el tamaño de las ventanas
+
+Puedes arrastrar cualquier borde o esquina del panel principal, el panel compacto, Ajustes y el editor de transcripción. Las ventanas sin título también muestran los cursores de redimensionado en su perímetro. Para mover los paneles, arrastra su título.
+
+Los controles se recolocan y los botones se redibujan sobre la misma ventana durante el ajuste; no se oculta ni se reconstruye el panel. El mensaje de estado tiene desplazamiento para leerlo completo incluso con la ventana pequeña. Los tamaños se conservan al plegar, volver a abrir y salir normalmente, con un mínimo para mantener accesibles sus controles. Abrir otra pantalla o desconectarla ajusta las ventanas al área disponible al mostrarlas.
 
 ## Abrir y transcribir archivos
 

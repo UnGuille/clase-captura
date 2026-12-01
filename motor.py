@@ -46,6 +46,34 @@ class Cancelled(Exception):
     pass
 
 
+class MissingModel(Exception):
+    pass
+
+
+def local_model(name: str):
+    """Comprobar pesos locales antes de crear un proyecto o intentar CUDA."""
+    if name not in ALLOWED_MODELS:
+        raise ValueError("Modelo no permitido.")
+    from faster_whisper.utils import download_model
+    try:
+        path = Path(download_model(name, cache_dir=str(MODELS), local_files_only=True))
+    except Exception as exc:
+        from huggingface_hub.errors import LocalEntryNotFoundError
+        if isinstance(exc, LocalEntryNotFoundError):
+            raise MissingModel(
+                f"Falta descargar el modelo «{name}». Pulsa «Descargar modelo» o ve a Ajustes → Descargar. "
+                "La descarga inicial necesita internet; después podrás transcribir sin conexión."
+            ) from exc
+        raise
+    for filename in ("model.bin", "config.json", "tokenizer.json"):
+        file = path / filename
+        if not file.is_file() or file.stat().st_size == 0:
+            raise MissingModel(
+                f"La descarga de «{name}» está incompleta. Pulsa «Descargar modelo» para completarla y vuelve a transcribir."
+            )
+    return path
+
+
 class Job:
     def __init__(self, request: Path):
         self.directory = request.resolve().parent
@@ -345,8 +373,8 @@ def decode(job: Job, device: str):
     if model_name not in ALLOWED_MODELS:
         raise ValueError("Modelo no permitido.")
     job.publish(message=f"Cargando {model_name} en {device.upper()}…")
-    model = WhisperModel(model_name, device=device, compute_type="float16" if device == "cuda" else "int8",
-                         download_root=str(MODELS), local_files_only=True)
+    model = WhisperModel(str(local_model(model_name)), device=device,
+                         compute_type="float16" if device == "cuda" else "int8", local_files_only=True)
     language = job.args.get("language", "es")
     result, info = model.transcribe(source, language=None if language == "auto" else language,
         beam_size=5, vad_filter=True, condition_on_previous_text=False)
@@ -369,10 +397,14 @@ def decode(job: Job, device: str):
 
 
 def transcribe(job: Job):
-    folder = job.project(create=True)
     source = Path(job.args.get("source", ""))
     if not source.is_file():
         raise ValueError("Selecciona un archivo de audio o vídeo existente.")
+    name = job.args.get("model", "small")
+    job.publish(message=f"Comprobando el modelo local «{name}»…")
+    local_model(name)
+    job.check()
+    folder = job.project(create=True)
     if (folder / "transcripcion.json").exists():
         raise ValueError("Este proyecto ya tiene transcripción. Abre el archivo otra vez para crear otro proyecto sin sobrescribir tus ediciones.")
     manifest(folder, source=str(source.resolve()))
@@ -573,12 +605,23 @@ def main():
             if model not in ALLOWED_MODELS:
                 raise ValueError("Modelo no permitido.")
             job.publish(message=f"Descargando {model} de Hugging Face…", progress=-1)
-            download_model(model, cache_dir=str(MODELS))
+            try:
+                download_model(model, cache_dir=str(MODELS), local_files_only=False)
+            except Exception as exc:
+                raise RuntimeError(
+                    f"No se pudo completar la descarga de «{model}». Revisa la conexión a internet y vuelve a pulsar Descargar. "
+                    "Los detalles están en el registro del trabajo."
+                ) from exc
+            local_model(model)
             job.check()
-            job.publish(state="done", message=f"{model} descargado para uso sin internet.", progress=100)
+            job.publish(state="done", message=f"«{model}» ya está disponible. Pulsa Transcribir para continuar sin internet.", progress=100)
         else:
             {"capture": capture, "transcribe": transcribe, "notes": notes, "save": save_edits,
              "preview": preview, "inspect": inspect}[action](job)
+    except MissingModel as exc:
+        atomic_text(job.directory / "error.log", traceback.format_exc())
+        job.publish(state="error", code="model_missing", model=job.args.get("model", "small"), message=str(exc), progress=0)
+        sys.exit(1)
     except Cancelled as exc:
         job.publish(state="cancelled", message=str(exc))
         sys.exit(2)

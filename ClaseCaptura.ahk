@@ -17,6 +17,7 @@ class ClaseCaptura {
         this.job := 0, this.project := "", this.source := "", this.state := "idle", this.starting := false
         this.folded := false, this.settings := 0, this.review := 0, this.rows := [], this.selected := 0
         this.dirty := false, this.loading := false, this.buttons := Map(), this.requestStop := false
+        this.windows := Map(), this.sizes := Map(), this.recordButtonsVisible := false, this.needsModel := false
         this.lastMessage := "Graba una clase o arrastra aquí un archivo."
         this.cfg := Map("output", A_MyDocuments "\Clase Captura", "model", "small", "device", "auto",
             "language", "es", "audio", "both", "screen", "1", "fps", "20", "limit", "120",
@@ -30,6 +31,8 @@ class ClaseCaptura {
         if FileExist(lastSource)
             this.source := lastSource
         this.Build()
+        this.hitTester := ObjBindMethod(this, "HitTest")
+        OnMessage(0x84, this.hitTester)
         if this.source != ""
             this.fileLabel.Text := this.source
         this.Tray()
@@ -55,45 +58,180 @@ class ClaseCaptura {
     }
 
     Build() {
-        g := Gui("-Caption +Border +AlwaysOnTop +ToolWindow", "Clase Captura")
+        g := Gui("-Caption +Border +Resize +AlwaysOnTop +ToolWindow", "Clase Captura")
         this.main := g
         this.Dark(g)
         title := g.AddText("x20 y17 w288 h28 +0x100 BackgroundTrans", "CLASE CAPTURA")
+        this.mainTitle := title
         title.SetFont("s13 bold")
         title.OnEvent("Click", (*) => this.Drag(g))
-        this.Button(g, "Ajustes", "settings", 318, 12, 76, 34, (*) => this.OpenSettings())
-        this.Button(g, "−", "", 402, 12, 38, 34, (*) => this.Plegar())
-        g.AddText("x20 y52 w420 h22 c8E96A8", "GRABA · TRANSCRIBE · CONSERVA")
+        this.settingsButton := this.Button(g, "Ajustes", "settings", 318, 12, 76, 34, (*) => this.OpenSettings())
+        this.foldButton := this.Button(g, "−", "", 402, 12, 38, 34, (*) => this.Plegar())
+        this.subtitle := g.AddText("x20 y52 w420 h22 c8E96A8", "GRABA · TRANSCRIBE · CONSERVA")
         this.recordButton := this.Button(g, "Grabar", "record", 20, 88, 202, 56, (*) => this.Grabar(), "52222F")
         this.importButton := this.Button(g, "Abrir archivo", "folder", 234, 88, 206, 56, (*) => this.Importar())
         this.transcribeButton := this.Button(g, "Transcribir", "wave", 20, 156, 202, 56, (*) => this.Transcribir(), "213B52")
         this.reviewButton := this.Button(g, "Revisar texto", "text", 234, 156, 206, 56, (*) => this.Revisar())
         this.fileLabel := g.AddText("x20 y228 w420 h22 cAEB8CB", "Ningún archivo seleccionado")
-        this.message := g.AddText("x20 y260 w420 h52", this.lastMessage)
+        this.message := g.AddEdit("x20 y260 w420 h52 ReadOnly Multi -Tabstop +VScroll Background101114 -E0x200", this.lastMessage)
         this.message.OnEvent("DoubleClick", (*) => MsgBox(this.lastMessage, "Estado de Clase Captura"))
         this.progress := g.AddProgress("x20 y322 w420 h4 cFF526D Background272B33 Range0-100", 0)
         this.clock := g.AddText("x20 y340 w200 h24 c8E96A8", "Listo · procesamiento local")
-        this.Button(g, "Cancelar", "", 338, 334, 102, 32, (*) => this.Cancelar())
-        this.Button(g, "Mis archivos", "folder", 20, 384, 135, 36, (*) => this.OpenFolder())
-        this.Button(g, "Abrir proyecto", "", 165, 384, 135, 36, (*) => this.OpenProject())
-        this.Button(g, "Salir", "", 310, 384, 130, 36, (*) => this.Salir())
+        this.cancelButton := this.Button(g, "Cancelar", "", 338, 334, 102, 32, (*) => this.Cancelar())
+        this.modelButton := this.Button(g, "Descargar modelo", "", 270, 334, 170, 32, (*) => this.DownloadMissingModel(), "213B52")
+        this.modelButton.Visible := false
+        this.bottomButtons := [this.Button(g, "Mis archivos", "folder", 20, 384, 135, 36, (*) => this.OpenFolder()),
+            this.Button(g, "Abrir proyecto", "", 165, 384, 135, 36, (*) => this.OpenProject()),
+            this.Button(g, "Salir", "", 310, 384, 130, 36, (*) => this.Salir())]
         g.OnEvent("Close", (*) => this.Plegar())
         g.OnEvent("Escape", (*) => this.Plegar())
         g.OnEvent("DropFiles", (guiObj, ctrl, files, x, y) => this.Importar(files[1]))
         MonitorGetWorkArea(MonitorGetPrimary(), &left, &top, &right, &bottom)
         x := IniRead(this.config, "ventana", "x", right - 500)
         y := IniRead(this.config, "ventana", "y", bottom - 500)
-        this.Place(g, x, y, 460, 440)
-        small := Gui("-Caption +Border +AlwaysOnTop +ToolWindow", "Clase Captura · compacto")
+        this.RegisterWindow(g, "main", 360, 380, 460, 460)
+        this.Place(g, x, y, this.sizes["main"].w, this.sizes["main"].h)
+        small := Gui("-Caption +Border +Resize +AlwaysOnTop +ToolWindow", "Clase Captura · compacto")
         this.bubble := small
         this.Dark(small)
         this.bubbleTitle := small.AddText("x8 y9 w124 h20 Center +0x100", "CAPTURA")
         this.bubbleTitle.SetFont("s9 bold")
         this.bubbleTitle.OnEvent("Click", (*) => this.Drag(small))
         this.bubbleClock := small.AddText("x8 y32 w124 h20 Center cAEB8CB", "Lista")
-        this.Button(small, "Abrir", "", 8, 58, 124, 32, (*) => this.Plegar())
+        this.bubbleOpen := this.Button(small, "Abrir", "", 8, 58, 124, 32, (*) => this.Plegar())
         this.bubbleStop := this.Button(small, "Detener", "", 8, 96, 124, 32, (*) => this.Detener(), "52222F")
         this.bubbleStop.Visible := false
+        this.RegisterWindow(small, "bubble", 120, 100, 140, 100)
+    }
+
+    RegisterWindow(g, key, minW, minH, defaultW, defaultH) {
+        if !this.sizes.Has(key) {
+            try w := Max(minW, Integer(IniRead(this.config, "tamano_" key, "w", defaultW)))
+            catch
+                w := defaultW
+            try h := Max(minH, Integer(IniRead(this.config, "tamano_" key, "h", defaultH)))
+            catch
+                h := defaultH
+            this.sizes[key] := {w: w, h: h}
+        }
+        this.windows[g.Hwnd] := key
+        g.Opt("+Resize +MinSize" minW "x" minH)
+        g.OnEvent("Size", (guiObj, mm, w, h) => this.WindowSize(guiObj, key, mm, w, h))
+    }
+
+    WindowSize(g, key, minMax, width, height) {
+        if minMax = -1 || width < 1 || height < 1
+            return
+        if minMax = 0
+            this.sizes[key] := {w: width, h: height}
+        switch key {
+            case "main": this.ResizeMain(width, height)
+            case "bubble": this.ResizeBubble(width, height)
+            case "settings": this.ResizeSettings(width, height)
+            case "review": this.ResizeReview(minMax, width, height)
+        }
+        ; Invalidar las zonas expuestas sin ocultar ni reconstruir la ventana.
+        DllCall("RedrawWindow", "ptr", g.Hwnd, "ptr", 0, "ptr", 0, "uint", 0x85)
+    }
+
+    SaveSizes() {
+        for key, size in this.sizes {
+            IniWrite(Round(size.w), this.config, "tamano_" key, "w")
+            IniWrite(Round(size.h), this.config, "tamano_" key, "h")
+        }
+    }
+
+    HitTest(wParam, lParam, msg, hwnd) {
+        if !this.windows.Has(hwnd) || (this.windows[hwnd] != "main" && this.windows[hwnd] != "bubble")
+            return
+        if WinGetMinMax("ahk_id " hwnd) != 0
+            return
+        x := lParam & 0xFFFF, y := (lParam >> 16) & 0xFFFF
+        if x >= 0x8000
+            x -= 0x10000
+        if y >= 0x8000
+            y -= 0x10000
+        WinGetPos(&left, &top, &width, &height, "ahk_id " hwnd)
+        edge := Max(6, Round(7 * A_ScreenDPI / 96))
+        atLeft := x < left+edge, atRight := x >= left+width-edge
+        atTop := y < top+edge, atBottom := y >= top+height-edge
+        if atTop
+            return atLeft ? 13 : atRight ? 14 : 12
+        if atBottom
+            return atLeft ? 16 : atRight ? 17 : 15
+        if atLeft
+            return 10
+        if atRight
+            return 11
+    }
+
+    MoveControl(control, x, y, width, height) {
+        x := Round(x), y := Round(y), width := Max(1, Round(width)), height := Max(1, Round(height))
+        control.Move(x, y, width, height)
+        if this.buttons.Has(control.Hwnd) {
+            d := this.buttons[control.Hwnd]
+            if d.width != width || d.height != height {
+                d.width := width, d.height := height
+                this.PaintButton(control, d.text)
+            }
+        }
+    }
+
+    ResizeMain(width, height) {
+        margin := 16, inner := width-32, gap := 12, col := (inner-gap)/2
+        buttonH := Max(42, Min(64, (height-328)/2))
+        this.mainTitle.Move(margin, 17, width-170, 28)
+        this.MoveControl(this.settingsButton, width-138, 12, 76, 34)
+        this.MoveControl(this.foldButton, width-54, 12, 38, 34)
+        this.subtitle.Move(margin, 52, inner, 22)
+        this.MoveControl(this.recordButton, margin, 86, col, buttonH)
+        this.MoveControl(this.importButton, margin+col+gap, 86, col, buttonH)
+        this.MoveControl(this.transcribeButton, margin, 98+buttonH, col, buttonH)
+        this.MoveControl(this.reviewButton, margin+col+gap, 98+buttonH, col, buttonH)
+        pathY := 110+2*buttonH
+        this.fileLabel.Move(margin, pathY, inner, 22)
+        messageY := pathY+30, progressY := height-112
+        this.message.Move(margin, messageY, inner, Max(36, progressY-messageY-10))
+        this.progress.Move(margin, progressY, inner, 4)
+        this.clock.Move(margin, height-88, Max(90, inner-180), 24)
+        this.MoveControl(this.cancelButton, width-118, height-94, 102, 32)
+        this.MoveControl(this.modelButton, width-186, height-94, 170, 32)
+        bottomWidth := (inner-20)/3
+        for i, control in this.bottomButtons
+            this.MoveControl(control, margin+(i-1)*(bottomWidth+10), height-50, bottomWidth, 34)
+    }
+
+    ResizeBubble(width, height) {
+        this.bubbleTitle.Move(8, 9, width-16, 20)
+        this.bubbleClock.Move(8, 32, width-16, 20)
+        this.MoveControl(this.bubbleOpen, 8, height-(this.recordButtonsVisible ? 80 : 42), width-16, 32)
+        this.MoveControl(this.bubbleStop, 8, height-42, width-16, 32)
+    }
+
+    RecordControls(show) {
+        this.recordButtonsVisible := show
+        this.bubbleStop.Visible := show
+        this.bubble.Opt("+MinSize120x" (show ? 138 : 100))
+        if show
+            this.sizes["bubble"].h := Max(138, this.sizes["bubble"].h)
+        if this.folded
+            this.bubble.Show(Format("w{} h{} NoActivate", this.sizes["bubble"].w, this.sizes["bubble"].h))
+    }
+
+    CaptureSettingsLayout(g) {
+        this.settingsLayout := []
+        for hwnd, control in g {
+            control.GetPos(&x, &y, &w, &h)
+            this.settingsLayout.Push({control: control, x: x, y: y, w: w, h: h})
+        }
+    }
+
+    ResizeSettings(width, height) {
+        sx := width/590, sy := height/612
+        for item in this.settingsLayout {
+            h := Max(item.h, item.h*sy)
+            this.MoveControl(item.control, item.x*sx, item.y*sy, item.w*sx, h)
+        }
     }
 
     Place(g, x, y, w, h) {
@@ -106,9 +244,14 @@ class ClaseCaptura {
                 distance := d, nearest := A_Index
         }
         MonitorGetWorkArea(nearest, &l, &t, &r, &b)
+        w := Min(w, Max(1, Floor((r-l)/scale)-20))
+        h := Min(h, Max(1, Floor((b-t)/scale)-48))
         x := Max(l, Min(x, r - Round(w * scale)))
         y := Max(t, Min(y, b - Round(h * scale)))
         g.Show(Format("x{} y{} w{} h{}", Round(x), Round(y), w, h))
+        ; Con +Resize el marco también cuenta para mantener el borde visible.
+        g.GetPos(&actualX, &actualY, &outerW, &outerH)
+        WinMove(Max(l,Min(actualX,r-outerW)), Max(t,Min(actualY,b-outerH)), , , "ahk_id " g.Hwnd)
     }
 
     Drag(g) {
@@ -212,6 +355,8 @@ class ClaseCaptura {
         }
         for hwnd in remove
             this.buttons.Delete(hwnd)
+        if this.windows.Has(g.Hwnd)
+            this.windows.Delete(g.Hwnd)
         g.Destroy()
     }
 
@@ -227,16 +372,17 @@ class ClaseCaptura {
     }
 
     Plegar() {
+        this.SaveSizes()
         this.folded := !this.folded
         if this.folded {
             this.main.GetPos(&x, &y)
             IniWrite(x, this.config, "ventana", "x"), IniWrite(y, this.config, "ventana", "y")
             this.main.Hide()
-            this.Place(this.bubble, x, y, 140, this.state = "recording" ? 138 : 100)
+            this.Place(this.bubble, x, y, this.sizes["bubble"].w, this.sizes["bubble"].h)
         } else {
             this.bubble.GetPos(&x, &y)
             this.bubble.Hide()
-            this.Place(this.main, x, y, 460, 440)
+            this.Place(this.main, x, y, this.sizes["main"].w, this.sizes["main"].h)
         }
     }
 
@@ -250,7 +396,20 @@ class ClaseCaptura {
 
     Tell(text) {
         this.lastMessage := text
-        this.message.Text := text
+        this.message.Value := text
+    }
+
+    SetModelHelp(needed) {
+        this.needsModel := needed
+        this.modelButton.Visible := needed
+        this.cancelButton.Visible := !needed
+    }
+
+    DownloadMissingModel() {
+        if this.Busy()
+            return
+        if MsgBox("Se descargará el modelo «" this.cfg["model"] "» desde Hugging Face. Necesita internet y puede ocupar varios GB. Después vuelve a pulsar Transcribir. ¿Continuar?", "Descargar modelo", "YesNo Icon?") = "Yes"
+            this.StartJob("download")
     }
 
     Importar(path := "") {
@@ -372,17 +531,16 @@ class ClaseCaptura {
             command := '"' this.python '" "' A_ScriptDir '\motor.py" "' request '"'
             Run(command, A_ScriptDir, "Hide", &workerPid)
             this.job := {dir: dir, pid: workerPid, action: action, started: A_TickCount, cancelled: 0}
+            this.SetModelHelp(false)
             if action = "save" && IsObject(this.review)
                 this.editor.Enabled := false, this.lv.Enabled := false
             this.requestStop := false, this.state := "working"
             this.Tell("Preparando…")
             if action = "capture" {
                 this.PaintButton(this.recordButton, "Detener")
-                this.bubbleStop.Visible := true
+                this.RecordControls(true)
                 if !this.folded
                     this.Plegar()
-                else
-                    this.bubble.Show("w140 h138 NoActivate")
             }
             return true
         } catch as err {
@@ -407,7 +565,8 @@ class ClaseCaptura {
         seconds := IniRead(path, "estado", "seconds", "0")
         this.state := status
         this.lastMessage := message
-        this.message.Text := message
+        if this.message.Value != message
+            this.message.Value := message
         this.progress.Value := Max(0, Min(100, Number(progress)))
         elapsed := (A_TickCount - job.started) // 1000
         clock := status = "recording" ? this.Time(seconds) : this.Time(elapsed)
@@ -430,15 +589,14 @@ class ClaseCaptura {
                 this.editor.Enabled := true, this.lv.Enabled := true
             this.state := "idle"
             this.PaintButton(this.recordButton, "Grabar")
-            this.bubbleStop.Visible := false
-            if this.folded
-                this.bubble.Show("w140 h100 NoActivate")
+            this.RecordControls(false)
             this.bubbleTitle.Text := "CAPTURA", this.bubbleClock.Text := "Lista"
             this.clock.Text := "Listo · procesamiento local"
             if status != "done" && status != "error" && status != "cancelled"
                 message := "El motor se cerró sin confirmar el resultado. Abre Mis archivos para revisar los parciales."
             warning := IniRead(path, "estado", "warning", "")
             this.Tell(message (warning != "" ? "`n" warning : ""))
+            this.SetModelHelp(IniRead(path, "estado", "code", "") = "model_missing")
             source := IniRead(path, "estado", "source", "")
             if source != ""
                 this.source := source
@@ -487,9 +645,10 @@ class ClaseCaptura {
                 this.settings.Show()
                 return
             }
+            this.SaveSizes()
             this.DestroyGui(this.settings)
         }
-        g := Gui("+AlwaysOnTop +Owner" this.main.Hwnd, "Clase Captura · ajustes")
+        g := Gui("+AlwaysOnTop +Resize +Owner" this.main.Hwnd, "Clase Captura · ajustes")
         this.settings := g, this.fields := Map()
         this.Dark(g)
         g.AddText("x20 y16 w570 h30", "Grabación y transcripción local").SetFont("s14 bold")
@@ -543,7 +702,13 @@ class ClaseCaptura {
         this.Button(g, "Cerrar", "", 444, 552, 126, 40, (*) => g.Hide())
         g.OnEvent("Close", (*) => g.Hide())
         this.ThemeControls(g)
-        g.Show("w590 h612")
+        this.CaptureSettingsLayout(g)
+        this.RegisterWindow(g, "settings", 480, 520, 590, 612)
+        if this.folded
+            this.bubble.GetPos(&x, &y)
+        else
+            this.main.GetPos(&x, &y)
+        this.Place(g, x, y, this.sizes["settings"].w, this.sizes["settings"].h)
     }
 
     DeviceDrop(g, key, section, y) {
@@ -675,7 +840,7 @@ class ClaseCaptura {
             if fields.Length = 3
                 this.rows.Push(fields)
         }
-        g := Gui("+AlwaysOnTop +Resize +MinSize720x540", "Transcripción · Clase Captura")
+        g := Gui("+AlwaysOnTop +Resize", "Transcripción · Clase Captura")
         this.review := g
         this.Dark(g)
         this.lv := g.AddListView("x16 y16 w788 h290 -Multi Background1B1E24 cE9EBF0", ["Tiempo", "Texto"])
@@ -693,11 +858,12 @@ class ClaseCaptura {
             this.reviewButtons.Push(this.Button(g, data[1], "", 16+(i-1)*160, 448, 148, 38, data[2]))
         }
         this.reviewHint := g.AddText("x16 y500 w788 h40 c8E96A8", "Selecciona una frase para editarla. Doble clic lleva al editor. Guardar actualiza todos los formatos; los tiempos se conservan.")
-        g.OnEvent("Size", (guiObj,minMax,w,h) => this.ResizeReview(minMax,w,h))
         g.OnEvent("Close", (*) => this.HideReview())
         g.OnEvent("Escape", (*) => this.HideReview())
         this.ThemeControls(g)
-        g.Show("w820 h550")
+        this.RegisterWindow(g, "review", 600, 460, 820, 550)
+        this.main.GetPos(&x, &y)
+        this.Place(g, x, y, this.sizes["review"].w, this.sizes["review"].h)
         if this.rows.Length
             this.lv.Modify(1, "Select Focus")
     }
@@ -708,10 +874,9 @@ class ClaseCaptura {
         listHeight := Max(180,height-260)
         this.lv.Move(16,16,width-32,listHeight)
         this.editor.Move(16,listHeight+30,width-32,100)
+        this.lv.ModifyCol(2, Max(180, width-148))
         for i, btn in this.reviewButtons {
-            btn.Move(16+(i-1)*((width-32)/5),height-100,(width-48)/5,38)
-            this.buttons[btn.Hwnd].width := (width-48)/5
-            this.PaintButton(btn, this.buttons[btn.Hwnd].text)
+            this.MoveControl(btn, 16+(i-1)*((width-32)/5),height-100,(width-48)/5,38)
         }
         this.reviewHint.Move(16,height-50,width-32,40)
     }
@@ -785,6 +950,7 @@ class ClaseCaptura {
 
     HideReview() {
         this.CommitRow()
+        this.SaveSizes()
         this.review.Hide()
     }
 
@@ -808,6 +974,7 @@ class ClaseCaptura {
     }
 
     OnExit(*) {
+        try this.SaveSizes()
         try IniWrite(this.project,this.config,"sesion","project")
         try IniWrite(this.source,this.config,"sesion","source")
         if IsObject(this.job) {
