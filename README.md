@@ -108,7 +108,7 @@ Las pistas originales ocupan espacio adicional y se conservan deliberadamente; n
 
 Si importaste un archivo externo, mover la carpeta del proyecto no mueve ese archivo. Si Word tiene abierto `clase.docx`, ciérralo antes de volver a exportar. Los archivos de texto pueden haberse guardado aunque Word impida actualizar el documento.
 
-Configuración, modelos descargados y estados de trabajo: `%LOCALAPPDATA%\ClaseCaptura`. Cada trabajo tiene un `estado.ini` y, si falla, `error.log`; los subprocesos NVIDIA/CPU dejan sus diagnósticos en sus subcarpetas. Doble clic en el mensaje del panel muestra el estado completo.
+Configuración, modelos descargados y estados de trabajo: `%LOCALAPPDATA%\ClaseCaptura`. Cada trabajo tiene un `estado.ini` y, si falla, `error.log`; los subprocesos NVIDIA/CPU dejan sus diagnósticos en sus subcarpetas. Puedes leer el mensaje desplazándote dentro de su campo de texto o elegir **Ver estado completo** en el menú del icono de bandeja.
 
 Cancelar es cooperativo. Si una biblioteca está bloqueada, después de 20 segundos el panel permite terminar únicamente el motor que inició; sus hijos pertenecen a un Job de Windows para evitar dejar FFmpeg grabando. Si se cierra inesperadamente la interfaz, el motor detecta la falta de latido e intenta finalizar la captura. Ninguna de estas vías sustituye una parada normal. Los archivos parciales se conservan.
 

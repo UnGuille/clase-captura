@@ -74,7 +74,6 @@ class ClaseCaptura {
         this.reviewButton := this.Button(g, "Revisar texto", "text", 234, 156, 206, 56, (*) => this.Revisar())
         this.fileLabel := g.AddText("x20 y228 w420 h22 cAEB8CB", "Ningún archivo seleccionado")
         this.message := g.AddEdit("x20 y260 w420 h52 ReadOnly Multi -Tabstop +VScroll Background101114 -E0x200", this.lastMessage)
-        this.message.OnEvent("DoubleClick", (*) => MsgBox(this.lastMessage, "Estado de Clase Captura"))
         this.progress := g.AddProgress("x20 y322 w420 h4 cFF526D Background272B33 Range0-100", 0)
         this.clock := g.AddText("x20 y340 w200 h24 c8E96A8", "Listo · procesamiento local")
         this.cancelButton := this.Button(g, "Cancelar", "", 338, 334, 102, 32, (*) => this.Cancelar())
@@ -367,6 +366,7 @@ class ClaseCaptura {
         tray.Add("Mostrar / plegar", (*) => this.Plegar())
         tray.Add("Grabar / detener", (*) => this.Grabar())
         tray.Add("Ajustes", (*) => this.OpenSettings())
+        tray.Add("Ver estado completo", (*) => MsgBox(this.lastMessage, "Estado de Clase Captura", "4096"))
         tray.Add("Salir", (*) => this.Salir())
         tray.Default := "Mostrar / plegar"
     }
