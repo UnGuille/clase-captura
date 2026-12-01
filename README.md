@@ -50,8 +50,15 @@ En el panel grande aparece un indicador de nivel combinado de audio. Si permanec
 |---|---|
 | Ctrl + Alt + F9 | Grabar o detener |
 | Ctrl + Alt + F10 | Plegar o expandir |
+| Ctrl + Alt + F11 | Mostrar el panel centrado en la pantalla principal |
 
 El menú del icono de bandeja permite recuperar la ventana. Las posiciones se ajustan al área de una pantalla conectada al abrir el panel.
+
+Si vuelves a ejecutar el mismo archivo cuando ya está abierto, se muestra el panel de la instancia existente: no se inicia otra grabación ni se termina el trabajo actual. También puedes elegir **Mostrar Clase Captura** o **Traer al centro de la pantalla** en el icono de bandeja. Si ambos paneles quedaron ocultos, Ctrl + Alt + F10 recupera el principal.
+
+Al pasar desde una versión anterior sin esta recuperación, puede ser necesario cerrar esa copia desde su icono de bandeja → Salir y volver a abrir el archivo actualizado. Si conserva un diálogo de error, pulsa ExitApp en ese diálogo. No cierres una copia que todavía está grabando o guardando: detén su captura normalmente primero. La aplicación identifica esa situación y muestra instrucciones en lugar de ignorar la nueva ejecución.
+
+Un fallo durante la construcción inicial muestra un aviso y deja su registro en `%LOCALAPPDATA%\ClaseCaptura\inicio-error.log`, para evitar que el arranque falle sin explicación.
 
 ## Cambiar el tamaño de las ventanas
 

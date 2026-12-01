@@ -1,12 +1,116 @@
 ﻿#Requires AutoHotkey v2.0
-#SingleInstance Ignore
+#SingleInstance Off
 Persistent
 CoordMode "Mouse", "Screen"
 try DllCall("SetThreadDpiAwarenessContext", "ptr", -4, "ptr")
 
-global Captura := ClaseCaptura()
-^!F9::Captura.Grabar()
-^!F10::Captura.Plegar()
+; Una segunda ejecución muestra el panel existente sin terminar su trabajo.
+global Captura := 0, CapturaMutex := 0
+global MensajeMostrarCaptura := DllCall("RegisterWindowMessageW", "str", "ClaseCaptura.MostrarPanel.v1", "uint")
+IniciarClaseCaptura()
+
+^!F9:: {
+    if IsObject(Captura)
+        Captura.Grabar()
+}
+^!F10:: {
+    if IsObject(Captura)
+        Captura.Plegar()
+}
+^!F11:: {
+    if IsObject(Captura)
+        Captura.ShowMain(true)
+}
+
+IniciarClaseCaptura() {
+    global Captura, CapturaMutex, MensajeMostrarCaptura
+    try {
+        if !MensajeMostrarCaptura
+            throw Error("Windows no pudo registrar el mensaje para recuperar el panel.")
+        OnMessage(MensajeMostrarCaptura, MostrarInstanciaCaptura)
+        if !DllCall("SetWindowTextW", "ptr", A_ScriptHwnd, "str", A_ScriptFullPath " - ClaseCaptura.Receptor.v1")
+            throw Error("Windows no pudo preparar la recuperación del panel.")
+        name := "Local\ClaseCaptura|" StrReplace(StrLower(A_ScriptFullPath), "\", "|")
+        DllCall("SetLastError", "uint", 0)
+        CapturaMutex := DllCall("CreateMutexW", "ptr", 0, "int", 0, "str", name, "ptr")
+        existing := A_LastError = 183
+        if !CapturaMutex
+            throw Error("Windows no pudo preparar la instancia de Clase Captura.")
+        OnExit(LiberarInstanciaCaptura)
+        previous := BuscarInstanciaCaptura(!existing)
+        if existing && !previous {
+            Loop 15 {
+                Sleep(100)
+                previous := BuscarInstanciaCaptura()
+                if previous
+                    break
+            }
+        }
+        if previous {
+            acknowledged := 0
+            DetectHiddenWindows(true)
+            try {
+                try acknowledged := SendMessage(MensajeMostrarCaptura, 0, 0, , "ahk_id " previous, , , , 1500)
+            } finally {
+                DetectHiddenWindows(false)
+            }
+            if acknowledged != 1 && acknowledged != 2 {
+                MsgBox("Hay otra copia de Clase Captura abierta que todavía no admite recuperar el panel de esta forma."
+                    "`n`nSi no está grabando ni procesando, ciérrala desde su icono de bandeja → Salir. Si conserva un diálogo de error, pulsa ExitApp allí. Después abre de nuevo este archivo."
+                    "`n`nNo se cerró esa copia ni se interrumpió su trabajo.", "Clase Captura · copia anterior", "4096 Iconi")
+            }
+            ExitApp()
+        }
+        if existing
+            throw Error("Ya hay otra copia iniciándose. Espera un momento y vuelve a abrir el archivo.")
+        Captura := ClaseCaptura()
+        Captura.ShowMain()
+    } catch as err {
+        log := EnvGet("LOCALAPPDATA") "\ClaseCaptura\inicio-error.log"
+        try {
+            DirCreate(EnvGet("LOCALAPPDATA") "\ClaseCaptura")
+            FileAppend(FormatTime(, "yyyy-MM-dd HH:mm:ss") "`n" err.Message "`n" err.Stack "`n`n", log, "UTF-8")
+        }
+        MsgBox("No se pudo abrir Clase Captura: " err.Message "`n`nRegistro: " log, "Clase Captura · error al iniciar", "4096 Icon!")
+        ExitApp(1)
+    }
+}
+
+BuscarInstanciaCaptura(legacy := false) {
+    DetectHiddenWindows(true)
+    try {
+        for hwnd in WinGetList("ahk_class AutoHotkey") {
+            if hwnd = A_ScriptHwnd
+                continue
+            title := WinGetTitle("ahk_id " hwnd)
+            matches := legacy ? InStr(title, A_ScriptFullPath " - AutoHotkey") = 1
+                : title = A_ScriptFullPath " - ClaseCaptura.Receptor.v1"
+            if matches
+                return hwnd
+        }
+    } finally {
+        DetectHiddenWindows(false)
+    }
+    return 0
+}
+
+MostrarInstanciaCaptura(*) {
+    global Captura
+    if IsObject(Captura) {
+        SetTimer(() => Captura.ShowMain(), -1)
+        return 1
+    }
+    ; El constructor mostrará el panel al terminar su arranque.
+    return 2
+}
+
+LiberarInstanciaCaptura(*) {
+    global CapturaMutex
+    if CapturaMutex {
+        DllCall("CloseHandle", "ptr", CapturaMutex)
+        CapturaMutex := 0
+    }
+}
 
 class ClaseCaptura {
     __New() {
@@ -89,7 +193,6 @@ class ClaseCaptura {
         x := IniRead(this.config, "ventana", "x", right - 500)
         y := IniRead(this.config, "ventana", "y", bottom - 500)
         this.RegisterWindow(g, "main", 360, 380, 460, 460)
-        this.Place(g, x, y, this.sizes["main"].w, this.sizes["main"].h)
         small := Gui("-Caption +Border +Resize +AlwaysOnTop +ToolWindow", "Clase Captura · compacto")
         this.bubble := small
         this.Dark(small)
@@ -101,6 +204,7 @@ class ClaseCaptura {
         this.bubbleStop := this.Button(small, "Detener", "", 8, 96, 124, 32, (*) => this.Detener(), "52222F")
         this.bubbleStop.Visible := false
         this.RegisterWindow(small, "bubble", 120, 100, 140, 100)
+        this.Place(g, x, y, this.sizes["main"].w, this.sizes["main"].h)
     }
 
     RegisterWindow(g, key, minW, minH, defaultW, defaultH) {
@@ -235,6 +339,12 @@ class ClaseCaptura {
 
     Place(g, x, y, w, h) {
         scale := A_ScreenDPI / 96
+        try x := Round(Number(x))
+        catch
+            x := 0
+        try y := Round(Number(y))
+        catch
+            y := 0
         nearest := 1, distance := 1.0e30
         Loop MonitorGetCount() {
             MonitorGetWorkArea(A_Index, &l, &t, &r, &b)
@@ -363,15 +473,40 @@ class ClaseCaptura {
         A_IconTip := "Clase Captura · lista"
         tray := A_TrayMenu
         tray.Delete()
-        tray.Add("Mostrar / plegar", (*) => this.Plegar())
+        tray.Add("Mostrar Clase Captura", (*) => this.ShowMain())
+        tray.Add("Traer al centro de la pantalla", (*) => this.ShowMain(true))
+        tray.Add("Plegar / expandir", (*) => this.Plegar())
         tray.Add("Grabar / detener", (*) => this.Grabar())
         tray.Add("Ajustes", (*) => this.OpenSettings())
         tray.Add("Ver estado completo", (*) => MsgBox(this.lastMessage, "Estado de Clase Captura", "4096"))
         tray.Add("Salir", (*) => this.Salir())
-        tray.Default := "Mostrar / plegar"
+        tray.Default := "Mostrar Clase Captura"
+    }
+
+    ShowMain(center := false) {
+        if this.folded
+            this.bubble.GetPos(&x, &y)
+        else
+            this.main.GetPos(&x, &y)
+        this.folded := false
+        this.bubble.Hide()
+        if WinGetMinMax("ahk_id " this.main.Hwnd) != 0
+            this.main.Restore()
+        if center {
+            MonitorGetWorkArea(MonitorGetPrimary(), &l, &t, &r, &b)
+            scale := A_ScreenDPI/96
+            x := l+Max(0,(r-l-this.sizes["main"].w*scale)/2)
+            y := t+Max(0,(b-t-this.sizes["main"].h*scale)/2)
+        }
+        this.Place(this.main, x, y, this.sizes["main"].w, this.sizes["main"].h)
+        WinActivate("ahk_id " this.main.Hwnd)
     }
 
     Plegar() {
+        if !DllCall("IsWindowVisible", "ptr", this.main.Hwnd) && !DllCall("IsWindowVisible", "ptr", this.bubble.Hwnd) {
+            this.ShowMain(true)
+            return
+        }
         this.SaveSizes()
         this.folded := !this.folded
         if this.folded {
