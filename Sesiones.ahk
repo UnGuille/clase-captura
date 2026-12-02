@@ -105,8 +105,12 @@
                 else if task.action = "trash_audio"
                     this.source := ""
                 IniWrite(this.project,this.config,"sesion","project"),IniWrite(this.source,this.config,"sesion","source")
-                this.UpdateSourceLabel()
             }
+            if this.project != "" && FileExist(this.project "\audio.flac") && IniRead(this.project "\proyecto.ini","estado","audio_removed","0") != "1" {
+                this.source := this.project "\audio.flac"
+                IniWrite(this.source,this.config,"sesion","source")
+            }
+            this.UpdateSourceLabel()
             this.FilterHistory()
         } else
             this.lastJobDir := task.dir,this.lastMessage := message
