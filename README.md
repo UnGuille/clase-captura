@@ -1,6 +1,6 @@
-# Clase Captura
+# Captura
 
-Grabación, transcripción y apuntes locales para clases y conferencias en Windows 10/11. Un pequeño micrófono flotante abre un panel oscuro con acentos rojos, botones redondeados y el estilo del mostrador de teclas. Es una aplicación independiente.
+Grabación, transcripción y notas locales para reuniones de requisitos con clientes, entrevistas, conferencias, clases y otros audios en Windows 10/11. Un micrófono flotante de **32 × 32 píxeles lógicos** abre un panel oscuro con acentos rojos, botones redondeados y el estilo del mostrador de teclas. Windows adapta su tamaño físico al escalado de pantalla.
 
 ## Preparación
 
@@ -41,7 +41,7 @@ El panel principal aparece en la barra de tareas; el micrófono es una herramien
 
 Ejecutar de nuevo el mismo archivo muestra la instancia existente sin detener su trabajo. Al actualizar, cierra primero la copia anterior desde **Salir** y vuelve a abrir el archivo; abrirlo dos veces no recarga su código. Si aún graba o guarda, espera a que termine antes de salir. Un fallo al iniciar muestra un aviso y deja `%LOCALAPPDATA%\ClaseCaptura\inicio-error.log`.
 
-## Grabar una clase
+## Grabar una reunión o sesión
 
 **Sólo audio por defecto**. Ajustes permite elegir equipo y micrófono, sólo equipo, sólo micrófono o sin audio. Selecciona la salida concreta que quieres capturar, por ejemplo tus auriculares; no se graban todas las salidas simultáneamente.
 
@@ -61,13 +61,23 @@ Cada importación crea un proyecto con fecha e identificador. Se extrae **sólo 
 
 La preparación temporal float32 evita la incompatibilidad de lectura de faster-whisper 1.2 con PyAV 19. En modo automático se intenta NVIDIA y, si falla, se reinicia la transcripción en CPU reutilizando ese audio. La interfaz muestra el dispositivo, el tiempo procesado y un progreso aproximado. Durante la carga de modelos el porcentaje puede no estar disponible.
 
-NVIDIA requiere CUDA 12/cuBLAS y cuDNN 9 compatibles con CTranslate2. El instalador no modifica drivers ni instala CUDA. En esta PC faltó `cublas64_12.dll`; el reintento en CPU completó las pruebas. No se promete una velocidad concreta para conferencias largas.
+NVIDIA requiere CUDA 12/cuBLAS y cuDNN 9 compatibles con CTranslate2. El instalador no modifica drivers ni instala CUDA. En esta PC faltó `cublas64_12.dll`; el reintento en CPU completó las pruebas. El panel explica que se utilizó CPU, y el detalle técnico queda en los registros del subproceso `cuda`. Ese aviso no significa que la transcripción haya fallado. No se promete una velocidad concreta para sesiones largas.
+
+## Audio largo, idioma y silencios
+
+Se recorre el archivo completo; el límite de minutos de grabación no recorta los archivos importados. El estado muestra tiempo reconocido / duración total, idioma, dispositivo y número de frases al terminar. El informe `reconocimiento.json` registra duración de entrada, procesamiento terminado, idioma, última frase, modelo y si se reintentó sin filtro. Procesar todo el archivo no garantiza reconocer cada palabra.
+
+**Detectar automáticamente** es el idioma inicial. Puedes fijar Español o Inglés en Ajustes cuando lo necesites; se respetan las preferencias de idioma que hayas guardado. En una canción en inglés, forzar Español puede empeorar el resultado.
+
+El [filtro de voz de faster-whisper](https://github.com/SYSTRAN/faster-whisper#vad-filter) descarta partes que considera sin habla. Puede confundir canto o voz difícil con ruido. Ahora, si conserva menos del 15 % de un archivo de al menos 30 segundos pero hay señal audible en buena parte del audio, se reintenta el archivo completo sin ese filtro. El estado indica el reintento y se conserva un aviso para revisar la calidad.
+
+En Ajustes puedes desmarcar **Filtrar silencios** para música o audio difícil. Eso puede tardar más y reconocer texto incorrecto sobre ruido o silencios: comprueba el resultado contra el audio. Las canciones no son una prueba equivalente a una conversación y no se garantiza exactitud de letras cantadas. Las marcas de tiempo también son aproximadas, aunque se solicita alineación por palabra para mejorarlas.
 
 ## Editar y mejorar la transcripción
 
 El editor permite seleccionar una frase, editarla, escuchar 15 segundos desde su tiempo y guardar TXT, SRT, JSON, Markdown y Word. El doble clic lleva al área de edición. Las correcciones conservan los tiempos. Las ediciones pendientes se mantienen al ocultar el editor y se pregunta antes de descartarlas al cambiar de archivo o salir.
 
-En **Ajustes → Contexto de la clase**, escribe el tema, por ejemplo «Biología: mitosis y meiosis». En **Glosario / nombres**, añade términos, siglas o apellidos tal como deben escribirse. Son pistas para el reconocedor, parecidas al vocabulario personalizado de un teclado. Usa pistas breves y relevantes: no completan lo que no se escuchó ni garantizan una palabra correcta.
+En **Ajustes → Contexto / tema**, escribe el tema, por ejemplo «Reunión de requisitos del portal de pedidos del cliente». En **Glosario / nombres**, añade productos, términos, siglas o apellidos tal como deben escribirse. Son pistas para el reconocedor, parecidas al vocabulario personalizado de un teclado. Usa pistas breves y relevantes: no completan lo que no se escuchó ni garantizan una palabra correcta.
 
 **Revisar con IA** propone puntuación, tildes y correcciones conservadoras de términos. Necesita Ollama abierto y un modelo local instalado. **Automático (local)** elige el de menor tamaño entre los disponibles; también puedes indicar uno concreto. **Abrir Ollama** en Ajustes abre su aplicación si está instalada. La grabación y la transcripción normal funcionan sin Ollama.
 
@@ -77,11 +87,11 @@ Estas comprobaciones no garantizan equivalencia de significado. La IA puede camb
 
 **Ver original** abre la transcripción inicial conservada en `transcripcion-original.json` y `.txt`. En proyectos antiguos sin esos archivos se conserva la versión que existía al comenzar la primera revisión o edición con esta versión. Volver a transcribir un audio requiere abrirlo otra vez como archivo para crear otro proyecto, sin sobrescribir ediciones anteriores.
 
-## Apuntes con Ollama
+## Notas y acuerdos con Ollama
 
 Instala y abre Ollama y descarga un modelo **local** adecuado para tu memoria. Puedes ver los instalados con `ollama list`. La aplicación no descarga modelos de Ollama por su cuenta. **Guardar y detectar fuentes** actualiza la lista de modelos en Ajustes.
 
-En el editor, guarda las correcciones y pulsa **Crear apuntes**. La transcripción se procesa en bloques para generar resumen, conceptos, definiciones, ejemplos, preguntas y pendientes expresamente mencionados, con referencias horarias. Los apuntes se colocan arriba de la transcripción en el documento. Son contenido generado por IA que debes revisar.
+En el editor, guarda las correcciones y pulsa **Crear notas**. La transcripción se procesa en bloques para resumir necesidades y requisitos, decisiones y acuerdos, conceptos explicados, preguntas abiertas y pendientes. Los responsables y fechas sólo se incluyen si se mencionaron, y se pide distinguir propuestas de decisiones confirmadas. Las notas se colocan arriba de la transcripción, con referencias horarias. Son contenido generado por IA que debes revisar.
 
 Se utiliza sólo `http://127.0.0.1:11434`, sin proxies ni redirecciones, verificando que el modelo está instalado localmente y rechazando variantes remotas/cloud. Si editas o aplicas una revisión después de generar apuntes, se marca que deben regenerarse.
 
@@ -97,6 +107,7 @@ La carpeta inicial es **Documentos\Clase Captura**, que puede estar sincronizada
 | transcripcion-original.json / .txt | Texto inicial conservado |
 | transcripcion.txt / .srt / .json / segmentos.tsv | Texto actual, subtítulos y frases con sus tiempos |
 | revision-ia.json / .tsv | Propuesta de revisión opcional |
+| reconocimiento.json | Duración procesada, idioma y diagnóstico del filtro de voz |
 | apuntes.md | Apuntes generados si se solicitaron |
 | clase.md / clase.docx | Apuntes y transcripción completa |
 | _captura/ | Pistas propias originales para recuperar o rehacer la mezcla |
@@ -116,14 +127,14 @@ Cancelar es cooperativo. Después de 20 segundos el panel puede ofrecer terminar
 - WASAPI depende de los dispositivos, drivers, permisos y salidas activas. Cambiarlos durante una captura puede interrumpirla.
 - La captura de pantalla usa CPU; no se promete sincronía exacta con entradas independientes. Vídeo protegido puede verse negro.
 - La cancelación de una carga o llamada bloqueada puede tardar.
-- Se probaron medios sintéticos, exportaciones, revisión local y la interfaz. Consulta [PRUEBAS.md](PRUEBAS.md) para resultados y límites; no se transcribieron clases personales ni sesiones de varias horas.
+- Se probaron medios sintéticos, audio de seis minutos, exportaciones, revisión local y la interfaz. Consulta [PRUEBAS.md](PRUEBAS.md) para resultados y límites; no se transcribieron reuniones privadas ni sesiones de varias horas.
 
 ## Actualizar GitHub
 
 ```powershell
 cd "C:\Users\EseGu\OneDrive\Documents\AutoHotkey\clase-captura"
 git add -- .gitignore ClaseCaptura.ahk motor.py README.md PRUEBAS.md tests
-git commit -m "Rediseña el micrófono flotante y añade revisión de transcripciones"
+git commit -m "Corrige el filtrado de audio largo y reduce el micrófono flotante"
 git push
 ```
 

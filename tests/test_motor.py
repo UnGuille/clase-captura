@@ -8,6 +8,7 @@ import threading
 import ctypes
 import unittest
 from unittest import mock
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import motor
@@ -96,6 +97,59 @@ class ExportTests(unittest.TestCase):
             self.assertEqual(json.loads((folder / "transcripcion.json").read_text(encoding="utf-8")), segments)
             from docx import Document
             self.assertTrue(any("México" in p.text for p in Document(folder / "clase.docx").paragraphs))
+
+
+class RecognitionTests(unittest.TestCase):
+    def test_vad_retry_distinguishes_continuous_audio_from_silence_and_short_clips(self):
+        import numpy as np
+        continuous = np.full(60 * 16000, .02, dtype="float32")
+        self.assertTrue(motor.needs_unfiltered_retry(continuous, 60, 2))
+        self.assertFalse(motor.needs_unfiltered_retry(continuous, 60, 40))
+        self.assertFalse(motor.needs_unfiltered_retry(continuous[:160000], 10, 0))
+        self.assertFalse(motor.needs_unfiltered_retry(np.zeros_like(continuous), 60, 0))
+        sparse = np.zeros_like(continuous)
+        sparse[:5*16000] = .1
+        self.assertFalse(motor.needs_unfiltered_retry(sparse, 60, 5))
+
+    def test_decode_retries_overfiltered_audio_and_preserves_late_segments(self):
+        import numpy as np
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            obj = mock.Mock(directory=folder, args={"project": str(folder), "audio_pcm": "unused", "model": "small"})
+            first = SimpleNamespace(duration_after_vad=2, language="en")
+            complete = SimpleNamespace(duration_after_vad=90, language="en")
+            late = [SimpleNamespace(start=0, end=5, text="First requirement."),
+                    SimpleNamespace(start=80, end=89, text="Final decision.")]
+            model = mock.Mock()
+            model.transcribe.side_effect = [((s for s in []), first), ((s for s in late), complete)]
+            with mock.patch("faster_whisper.WhisperModel", return_value=model), mock.patch.object(motor, "local_model", return_value=folder), \
+                 mock.patch("numpy.memmap", return_value=np.full(90*16000, .02, dtype="float32")):
+                motor.decode(obj, "cpu")
+            self.assertEqual(model.transcribe.call_count, 2)
+            self.assertTrue(model.transcribe.call_args_list[0].kwargs["vad_filter"])
+            self.assertFalse(model.transcribe.call_args_list[1].kwargs["vad_filter"])
+            self.assertIsNone(model.transcribe.call_args_list[1].kwargs["language"])
+            saved = json.loads((folder / "decodificado.json").read_text(encoding="utf-8"))
+            self.assertEqual(saved[-1]["end"], 89)
+            report = json.loads((folder / "reconocimiento.json").read_text(encoding="utf-8"))
+            self.assertTrue(report["completed"] and report["vad_retried"])
+            self.assertEqual(report["processed_audio_seconds"], 90)
+            self.assertEqual(report["segment_count"], 2)
+
+    def test_explicitly_disabling_vad_is_respected(self):
+        import numpy as np
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            obj = mock.Mock(directory=folder, args={"project": str(folder), "audio_pcm": "unused", "model": "small", "language": "en", "vad": "0"})
+            model = mock.Mock()
+            model.transcribe.return_value = ((s for s in [SimpleNamespace(start=0, end=1, text="Example.")]),
+                SimpleNamespace(duration_after_vad=60, language="en"))
+            with mock.patch("faster_whisper.WhisperModel", return_value=model), mock.patch.object(motor, "local_model", return_value=folder), \
+                 mock.patch("numpy.memmap", return_value=np.zeros(60*16000, dtype="float32")):
+                motor.decode(obj, "cpu")
+            model.transcribe.assert_called_once()
+            self.assertFalse(model.transcribe.call_args.kwargs["vad_filter"])
+            self.assertEqual(model.transcribe.call_args.kwargs["language"], "en")
 
 
 class ReviewTests(unittest.TestCase):

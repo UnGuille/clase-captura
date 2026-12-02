@@ -1,5 +1,30 @@
 # Pruebas de grabación y transcripción
 
+## Audio largo y micrófono compacto
+
+Comprobación del 1 de diciembre de 2026 con la misma instalación y modelo `small` en CPU:
+
+- **Caso reportado:** un archivo de 164,224 segundos había producido un solo segmento, terminado en 26,42 segundos. La medición del VAD mostró que conservaba únicamente 6,256 segundos (3,8 %); además, el trabajo estaba fijado a español. No había un límite de importación de pocos segundos ni un recorte de FFmpeg.
+- **Corrección:** detección automática de idioma como valor inicial, filtro configurable y reintento sin VAD si se descarta casi todo un archivo con señal audible continua. Se solicita alineación por palabra y se registra duración completa, idioma, segmentos y última marca reconocida.
+- **Mismo audio con la corrección:** inglés detectado, reintento automático, 22 segmentos y última marca en 164,2 segundos. Se verificó el hash del audio de origen: no cambió. Se creó otro proyecto aislado para la prueba, sin modificar el proyecto original ni imprimir su texto.
+- **Reunión sintética de seis minutos en MP4:** 15 segmentos; se comprobaron «cliente» al principio, «presupuesto» en medio y «facturas» en la intervención final. Se recorrieron 360 segundos; la última voz termina en 339,08 segundos y después hay silencio. No se recortó por el límite de grabación. Se verificaron TXT, SRT, Markdown, Word y el audio propio.
+- **NVIDIA:** se reprodujo la falta de cuBLAS y el reintento completó la reunión en CPU. La interfaz muestra una explicación breve; el error técnico permanece en el registro CUDA. No se instalaron bibliotecas ni se modificó la seguridad del sistema.
+- **Micrófono:** ventana de 32 × 32 píxeles lógicos, visible completa en el lateral; apertura del panel comprobada. El tamaño anterior era 56 × 56.
+- **Regresiones:** 13 pruebas automáticas, incluyendo reintento del filtro, respeto del filtro desactivado, idioma automático y conservación de segmentos tardíos.
+
+La prueba de seis minutos tomó unos 26 segundos; la del audio reportado, unos 51 segundos. Estos tiempos no garantizan rendimiento en otras grabaciones. Se comprobó que la transcripción llega al final, no la exactitud palabra por palabra del canto. No se realizó una prueba continua de varias horas. Las marcas de tiempo siguen siendo aproximadas y algunos segmentos pueden abarcar pausas.
+
+Para repetir la prueba larga con voz sintética instalada en Windows:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\CrearReunionLarga.ps1
+.\.venv\Scripts\python.exe .\tests\audios_largos.py --voices .\tests\artifacts\reunion-larga-voces --work .\tests\artifacts\larga --models "$env:LOCALAPPDATA\ClaseCaptura\modelos"
+```
+
+El generador no sobrescribe las muestras existentes: usa otra ruta con `-Destino` si necesitas regenerarlas. No descarga modelos ni graba el micrófono. `--problem-audio` es opcional para comprobar otro archivo sin imprimir su texto.
+
+## Comprobaciones anteriores
+
 Ejecutadas el 1 de diciembre de 2026 en Windows, con Python 3.12.10, faster-whisper 1.2.1, PyAV 19.0.2, SoundCard 0.4.6 y el modelo `small` ya descargado. Se utilizaron voz sintética en español y una tarjeta visual creada para la prueba. Los proyectos y ajustes de prueba estuvieron separados de los proyectos habituales.
 
 ## Fallos reproducidos y corregidos
