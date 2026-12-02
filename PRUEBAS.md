@@ -8,13 +8,21 @@ Ejecutadas el 1 de diciembre de 2026 en Windows, con Python 3.12.10, faster-whis
 2. **Grabación interrumpida por estado.ini:** un lector de Windows podía impedir temporalmente sustituir el archivo de estado. Se reprodujo durante una captura de pantalla con voz. La escritura atómica reintenta los bloqueos temporales, y un visor ocupado no aborta una grabación. Una prueba de regresión mantiene un bloqueo real de Windows para comprobar la recuperación.
 3. **Resultado al terminar:** la interfaz vuelve a leer el estado final después de que termine el proceso, evitando informar un resultado anterior si el motor acaba entre dos lecturas.
 4. **Editor inicialmente vacío:** la primera fila podía estar seleccionada sin emitir un nuevo evento de selección. Ahora se carga su frase explícitamente; cargar el texto desde código no se considera una edición del usuario.
-5. **Ventanas y diálogos:** el panel principal y el compacto tienen entrada en la barra de tareas. Los selectores se abren con la ventana del programa como propietaria.
+5. **Ventanas y diálogos:** los selectores se abren con la ventana del programa como propietaria. El panel principal aparece en la barra de tareas; el nuevo micrófono es una herramienta flotante.
+6. **Primera expansión del micrófono:** consultar una ventana aún oculta con `WinGetMinMax` provocaba un error. Se sustituyó por `IsIconic`; se comprobó abrir, plegar y volver a abrir.
+7. **Borde con escalado de Windows:** se mezclaban dimensiones lógicas y físicas al anclar el micrófono. Ahora se usa el rectángulo físico para ajustar posición y contorno. Se verificó que el icono completo queda visible y que arrastrarlo verticalmente conserva la atracción al lateral.
 
 ## Resultados
 
 | Prueba | Resultado |
 |---|---|
-| Suite de 6 regresiones: bloqueo real/simulado, estado, cancelación y exportación UTF-8/SRT/Word | Pasó |
+| Suite de 10 regresiones: bloqueo real/simulado, estado, cancelación, exportaciones, propuestas IA, original y edición posterior | Pasó |
+| MP4, MKV, WebM, MP3 y M4A sintéticos con rutas que contienen espacios y acentos | Pasó; 4 frases reconocidas en cada formato |
+| Sólo audio en proyectos de importación | Pasó; FLAC mono/16 kHz con una pista, sin copiar vídeo ni modificar el original |
+| Lectura del audio del proyecto tras cambiar de sitio el archivo externo | Pasó en los cinco formatos |
+| Revisión real con Ollama `qwen3.5:4b`, seleccionado automáticamente entre modelos locales | Pasó; propuesta separada y original conservado al aplicar |
+| Texto sintético sin puntuación → sugerencia de puntuación y tildes | Pasó; se conservó «25» y «no» |
+| Versión instalada: micrófono → editor → revisión IA → comparar → aplicar | Pasó; texto actualizado y original sin modificar |
 | Archivo WAV de voz sintética → transcripción completa y exportaciones | Pasó; 4 frases reconocidas |
 | Archivo MP3 → transcripción en CPU y exportaciones | Pasó; 4 frases reconocidas |
 | Audio del equipo → M4A → transcripción | Pasó |
@@ -29,13 +37,13 @@ Ejecutadas el 1 de diciembre de 2026 en Windows, con Python 3.12.10, faster-whis
 | Audio silencioso al transcribir | Aviso de voz no detectada y código `no_speech` |
 | Cancelación durante una transcripción | Finalizó como `cancelled` |
 
-Las transcripciones del material de prueba se completaron aproximadamente en 9–13 segundos, incluyendo preparación/carga/reintento cuando correspondía. Esto no es un benchmark de conferencias largas ni una garantía de rendimiento.
+Las nuevas importaciones se completaron aproximadamente en 10–16 segundos en CPU; la revisión local tomó 5–12 segundos. Esto no es un benchmark de conferencias largas ni una garantía de rendimiento.
 
 ## NVIDIA y límites de la comprobación
 
 La GPU fue detectada, pero no se pudo cargar `cublas64_12.dll`. El reintento real en CPU funcionó y produjo las transcripciones verificadas. No se instalaron drivers ni bibliotecas CUDA, ni se modificaron controles de seguridad de Windows. No se certifica aceleración NVIDIA en esta configuración.
 
-No se grabaron otras ventanas para estas pruebas ni se transcribieron clases personales. Se probó la apertura y mezcla de la entrada de micrófono, pero la voz de referencia procedía de la salida del equipo; no se calibró la inteligibilidad de una persona hablando al micrófono. No se realizó una sesión continua de varias horas ni se validaron todos los modelos/controladores de audio. Los apuntes opcionales de Ollama no forman parte de esta comprobación.
+No se grabaron otras ventanas para estas pruebas ni se transcribieron clases personales. Se probó la apertura y mezcla de la entrada de micrófono, pero la voz de referencia procedía de la salida del equipo; no se calibró la inteligibilidad de una persona hablando al micrófono. No se realizó una sesión continua de varias horas ni se validaron todos los modelos/controladores de audio. La prueba de IA cubre la revisión, no la generación completa de apuntes. Las salvaguardas de revisión no prueban equivalencia semántica ni exactitud con una clase real. El gesto de arrastrar archivos desde el Explorador y el arrastre del perímetro no pudieron automatizarse con esta herramienta; se implementan mediante los eventos y bordes nativos de AutoHotkey y quedan pendientes de comprobación manual.
 
 ## Repetir las pruebas
 
@@ -46,8 +54,11 @@ Desde la carpeta del programa, con las dependencias instaladas:
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\CrearVoz.ps1
 .\.venv\Scripts\python.exe .\tests\integracion.py transcribe --work .\tests\artifacts\wav --voice .\tests\artifacts\voz.wav --models "$env:LOCALAPPDATA\ClaseCaptura\modelos"
 .\.venv\Scripts\python.exe .\tests\integracion.py negative --work .\tests\artifacts\errores --voice .\tests\artifacts\voz.wav --models "$env:LOCALAPPDATA\ClaseCaptura\modelos"
+.\.venv\Scripts\python.exe .\tests\medios_revision.py --work .\tests\artifacts\medios --voice .\tests\artifacts\voz.wav --models "$env:LOCALAPPDATA\ClaseCaptura\modelos"
 ```
 
-`CrearVoz.ps1` utiliza una voz de Windows ya instalada y no sobrescribe un archivo existente. No descarga modelos. Para comprobar audio del equipo utiliza el caso `audio`, que reproduce la voz y captura unos ocho segundos. El caso `both` abre también el micrófono. El caso `screen` exige `--capture-rect x,y,ancho,alto`: úsalo sólo con una tarjeta de prueba visible cubriendo esa región. Los casos de captura deben ejecutarse uno por uno y sus resultados no deben publicarse en Git.
+`CrearVoz.ps1` utiliza una voz de Windows ya instalada y no sobrescribe un archivo existente. No descarga modelos. `medios_revision.py` convierte esa muestra a cinco formatos y verifica audio propio, exportaciones y originales; añade `--ai` sólo si tienes Ollama abierto y un modelo local instalado. Para comprobar audio del equipo utiliza el caso `audio`, que reproduce la voz y captura unos ocho segundos. El caso `both` abre también el micrófono. El caso `screen` exige `--capture-rect x,y,ancho,alto`: úsalo sólo con una tarjeta de prueba visible cubriendo esa región. Los casos de captura deben ejecutarse uno por uno y sus resultados no deben publicarse en Git.
 
 Para aislar la interfaz se puede establecer `CLASE_CAPTURA_DATA` a una carpeta de pruebas antes de iniciarla. `CLASE_CAPTURA_MODELS` permite reutilizar una caché de modelos existente sin modificar la ubicación de los proyectos normales. Son opciones para desarrollo; el uso normal no las necesita.
+
+`CLASE_CAPTURA_TEST_UI=1` permite localizar por separado el micrófono y las ventanas secundarias en la herramienta de pruebas: les da entrada en la barra de tareas y quita la relación de ventana propietaria. Mantiene los mismos controles, eventos y dibujo; no debe activarse en el uso normal. El orden de ventanas propietarias del uso normal no se verifica con ese modo.

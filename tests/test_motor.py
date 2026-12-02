@@ -1,4 +1,5 @@
 import configparser
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -95,6 +96,65 @@ class ExportTests(unittest.TestCase):
             self.assertEqual(json.loads((folder / "transcripcion.json").read_text(encoding="utf-8")), segments)
             from docx import Document
             self.assertTrue(any("México" in p.text for p in Document(folder / "clase.docx").paragraphs))
+
+
+class ReviewTests(unittest.TestCase):
+    def project_job(self, directory):
+        folder = Path(directory)
+        obj = mock.Mock(args={"context": "Matemáticas", "vocabulary": "México"})
+        obj.project.return_value = folder
+        return obj, folder
+
+    def test_review_guards_numbers_negations_and_large_inventions(self):
+        cases = [("Son 25 alumnos.", "Son 26 alumnos."),
+                 ("No lo borres.", "Lo borres."),
+                 ("El ejercicio termina aquí.", "La respuesta correcta es París, capital de Francia.")]
+        for before, after in cases:
+            self.assertEqual(motor.validate_correction(before, after), before)
+        self.assertEqual(motor.validate_correction("hola mexico", "Hola, México."), "Hola, México.")
+
+    def test_review_is_a_proposal_and_applying_preserves_original_and_times(self):
+        with tempfile.TemporaryDirectory() as directory:
+            obj, folder = self.project_job(directory)
+            original = [{"start": 1.0, "end": 3.5, "text": "hola mexico"}]
+            motor.export_project(folder, original)
+            before = (folder / "transcripcion.json").read_bytes()
+            reply = json.dumps({"segments": [{"id": 0, "text": "Hola, México."}]})
+            with mock.patch.object(motor, "local_ollama", return_value="modelo-local"), mock.patch.object(motor, "generate", return_value=reply):
+                motor.polish(obj)
+            self.assertEqual((folder / "transcripcion.json").read_bytes(), before)
+            self.assertIn("Hola, México.", (folder / "revision-ia.tsv").read_text(encoding="utf-8"))
+            (folder / "apuntes.md").write_text("Apuntes previos", encoding="utf-8")
+            motor.apply_polish(obj)
+            actual = json.loads((folder / "transcripcion.json").read_text(encoding="utf-8"))
+            self.assertEqual(actual, [{**original[0], "text": "Hola, México."}])
+            self.assertEqual(json.loads((folder / "transcripcion-original.json").read_text(encoding="utf-8")), original)
+            self.assertIn("Regenera", (folder / "apuntes.md").read_text(encoding="utf-8"))
+            motor.save_original(folder, actual)
+            self.assertEqual(json.loads((folder / "transcripcion-original.json").read_text(encoding="utf-8")), original)
+
+    def test_stale_proposal_cannot_overwrite_a_new_edit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            obj, folder = self.project_job(directory)
+            before = [{"start": 0, "end": 1, "text": "original"}]
+            motor.export_project(folder, before)
+            candidate = {"basis_hash": hashlib.sha256((folder / "transcripcion.json").read_bytes()).hexdigest(), "segments": before}
+            (folder / "revision-ia.json").write_text(json.dumps(candidate), encoding="utf-8")
+            motor.export_project(folder, [{**before[0], "text": "Edición posterior"}])
+            edited = (folder / "transcripcion.json").read_bytes()
+            with self.assertRaisesRegex(ValueError, "Editaste"):
+                motor.apply_polish(obj)
+            self.assertEqual((folder / "transcripcion.json").read_bytes(), edited)
+
+    def test_invalid_ids_do_not_modify_the_transcript(self):
+        with tempfile.TemporaryDirectory() as directory:
+            obj, folder = self.project_job(directory)
+            motor.export_project(folder, [{"start": 0, "end": 1, "text": "Hola"}])
+            before = (folder / "transcripcion.json").read_bytes()
+            with mock.patch.object(motor, "local_ollama", return_value="modelo-local"), mock.patch.object(motor, "generate", return_value='{"segments":[{"id":9,"text":"Hola."}]}'):
+                with self.assertRaisesRegex(ValueError, "estructura"):
+                    motor.polish(obj)
+            self.assertEqual((folder / "transcripcion.json").read_bytes(), before)
 
 
 if __name__ == "__main__":

@@ -64,7 +64,7 @@ IniciarClaseCaptura() {
         if existing
             throw Error("Ya hay otra copia iniciándose. Espera un momento y vuelve a abrir el archivo.")
         Captura := ClaseCaptura()
-        Captura.ShowMain()
+        Captura.ShowStartup()
     } catch as err {
         log := EnvGet("LOCALAPPDATA") "\ClaseCaptura\inicio-error.log"
         try {
@@ -121,15 +121,24 @@ class ClaseCaptura {
         this.config := this.data "\ajustes.ini"
         this.python := A_ScriptDir "\.venv\Scripts\python.exe"
         this.job := 0, this.project := "", this.source := "", this.state := "idle", this.starting := false
-        this.folded := false, this.settings := 0, this.review := 0, this.rows := [], this.selected := 0
+        this.folded := true, this.mainShown := false, this.iconReady := false
+        this.settings := 0, this.review := 0, this.rows := [], this.selected := 0, this.aiWindow := 0
+        this.pendingAI := false
         this.dirty := false, this.loading := false, this.buttons := Map(), this.requestStop := false
         this.windows := Map(), this.sizes := Map(), this.recordButtonsVisible := false, this.needsModel := false
+        this.pendingFiles := [], this.autoQueue := false, this.queueErrors := []
         this.lastMessage := "Graba una clase o arrastra aquí un archivo."
         this.cfg := Map("output", A_MyDocuments "\Clase Captura", "model", "small", "device", "auto",
-            "language", "es", "audio", "both", "screen", "1", "fps", "20", "limit", "120",
-            "mic_id", "", "system_id", "", "ollama", "", "monitor", "1", "region", "")
+            "language", "es", "audio", "both", "screen", "0", "fps", "20", "limit", "120",
+            "mic_id", "", "system_id", "", "ollama", "", "monitor", "1", "region", "",
+            "context", "", "vocabulary", "", "anchor", "1")
         for key, value in this.cfg
             this.cfg[key] := IniRead(this.config, "ajustes", key, value)
+        if IniRead(this.config, "interfaz", "audio_v2", "0") != "1" {
+            this.cfg["screen"] := "0"
+            IniWrite("0", this.config, "ajustes", "screen")
+            IniWrite("1", this.config, "interfaz", "audio_v2")
+        }
         lastProject := IniRead(this.config, "sesion", "project", "")
         lastSource := IniRead(this.config, "sesion", "source", "")
         if lastProject != "" && FileExist(lastProject "\proyecto.json")
@@ -139,8 +148,10 @@ class ClaseCaptura {
         this.Build()
         this.hitTester := ObjBindMethod(this, "HitTest")
         OnMessage(0x84, this.hitTester)
+        this.pointerCallback := ObjBindMethod(this, "DockPointer")
+        OnMessage(0x201, this.pointerCallback)
         if this.source != ""
-            this.fileLabel.Text := this.source
+            this.UpdateSourceLabel()
         this.Tray()
         this.poller := ObjBindMethod(this, "Poll")
         SetTimer(this.poller, 400)
@@ -148,8 +159,10 @@ class ClaseCaptura {
     }
 
     Dark(g) {
-        g.BackColor := "101114"
-        g.SetFont("s10 cE9EBF0", "Segoe UI")
+        if EnvGet("CLASE_CAPTURA_TEST_UI") = "1"
+            g.Opt("-Owner -ToolWindow +E0x40000")
+        g.BackColor := "0F0F0F"
+        g.SetFont("s10 cF1F1F1", "Segoe UI")
         try DllCall("dwmapi\DwmSetWindowAttribute", "ptr", g.Hwnd, "uint", 20, "int*", 1, "uint", 4)
     }
 
@@ -173,40 +186,168 @@ class ClaseCaptura {
         title.OnEvent("Click", (*) => this.Drag(g))
         this.settingsButton := this.Button(g, "Ajustes", "settings", 318, 12, 76, 34, (*) => this.OpenSettings())
         this.foldButton := this.Button(g, "−", "", 402, 12, 38, 34, (*) => this.Plegar())
-        this.subtitle := g.AddText("x20 y52 w420 h22 c8E96A8", "GRABA · TRANSCRIBE · CONSERVA")
-        this.recordButton := this.Button(g, "Grabar", "record", 20, 88, 202, 56, (*) => this.Grabar(), "52222F")
+        this.subtitle := g.AddText("x20 y52 w420 h22 cAAAAAA", "Audio local · arrastra un archivo aquí")
+        this.recordButton := this.Button(g, "Grabar audio", "mic", 20, 88, 202, 56, (*) => this.Grabar(), "FF0033")
         this.importButton := this.Button(g, "Abrir archivo", "folder", 234, 88, 206, 56, (*) => this.Importar())
-        this.transcribeButton := this.Button(g, "Transcribir", "wave", 20, 156, 202, 56, (*) => this.Transcribir(), "213B52")
+        this.transcribeButton := this.Button(g, "Transcribir", "wave", 20, 156, 202, 56, (*) => this.Transcribir(), "3F1A23")
         this.reviewButton := this.Button(g, "Revisar texto", "text", 234, 156, 206, 56, (*) => this.Revisar())
-        this.fileLabel := g.AddText("x20 y228 w420 h22 cAEB8CB", "Ningún archivo seleccionado")
-        this.message := g.AddEdit("x20 y260 w420 h52 ReadOnly Multi -Tabstop +VScroll Background101114 -E0x200", this.lastMessage)
-        this.progress := g.AddProgress("x20 y322 w420 h4 cFF526D Background272B33 Range0-100", 0)
-        this.clock := g.AddText("x20 y340 w200 h24 c8E96A8", "Listo · procesamiento local")
+        this.fileLabel := g.AddText("x20 y228 w420 h22 cAAAAAA", "Ningún archivo seleccionado")
+        this.message := g.AddEdit("x20 y260 w420 h52 ReadOnly Multi -Tabstop +VScroll Background0F0F0F -E0x200", this.lastMessage)
+        this.progress := g.AddProgress("x20 y322 w420 h4 cFF0033 Background272727 Range0-100", 0)
+        this.clock := g.AddText("x20 y340 w200 h24 cAAAAAA", "Listo · procesamiento local")
         this.cancelButton := this.Button(g, "Cancelar", "", 338, 334, 102, 32, (*) => this.Cancelar())
-        this.modelButton := this.Button(g, "Descargar modelo", "", 270, 334, 170, 32, (*) => this.DownloadMissingModel(), "213B52")
+        this.modelButton := this.Button(g, "Descargar modelo", "", 270, 334, 170, 32, (*) => this.DownloadMissingModel(), "3F1A23")
         this.modelButton.Visible := false
         this.bottomButtons := [this.Button(g, "Mis archivos", "folder", 20, 384, 135, 36, (*) => this.OpenFolder()),
-            this.Button(g, "Abrir proyecto", "", 165, 384, 135, 36, (*) => this.OpenProject()),
+            this.Button(g, "Cola / proyectos", "", 165, 384, 135, 36, (*) => this.QueueMenu()),
             this.Button(g, "Salir", "", 310, 384, 130, 36, (*) => this.Salir())]
         g.OnEvent("Close", (*) => this.Plegar())
         g.OnEvent("Escape", (*) => this.Plegar())
-        g.OnEvent("DropFiles", (guiObj, ctrl, files, x, y) => this.Importar(files[1]))
+        g.OnEvent("DropFiles", (guiObj, ctrl, files, x, y) => this.DropFiles(files))
         MonitorGetWorkArea(MonitorGetPrimary(), &left, &top, &right, &bottom)
         x := IniRead(this.config, "ventana", "x", right - 500)
         y := IniRead(this.config, "ventana", "y", bottom - 500)
         this.RegisterWindow(g, "main", 360, 380, 460, 460)
-        small := Gui("-Caption +Border +Resize +AlwaysOnTop +E0x40000", "Clase Captura · compacto")
+        small := Gui("-Caption +AlwaysOnTop +ToolWindow", "Clase Captura · micrófono")
+        if EnvGet("CLASE_CAPTURA_TEST_UI") = "1"
+            small.Opt("-ToolWindow +E0x40000")
         this.bubble := small
         this.Dark(small)
-        this.bubbleTitle := small.AddText("x8 y9 w124 h20 Center +0x100", "CAPTURA")
-        this.bubbleTitle.SetFont("s9 bold")
-        this.bubbleTitle.OnEvent("Click", (*) => this.Drag(small))
-        this.bubbleClock := small.AddText("x8 y32 w124 h20 Center cAEB8CB", "Lista")
-        this.bubbleOpen := this.Button(small, "Abrir", "", 8, 58, 124, 32, (*) => this.Plegar())
-        this.bubbleStop := this.Button(small, "Detener", "", 8, 96, 124, 32, (*) => this.Detener(), "52222F")
-        this.bubbleStop.Visible := false
-        this.RegisterWindow(small, "bubble", 120, 100, 140, 100)
-        this.Place(g, x, y, this.sizes["main"].w, this.sizes["main"].h)
+        this.mic := small.AddText("x0 y0 w56 h56 +0xE +0x100")
+        this.mic.OnEvent("ContextMenu", (*) => this.DockMenu())
+        small.OnEvent("DropFiles", (guiObj, ctrl, files, x, y) => this.DropFiles(files))
+        small.OnEvent("Close", (*) => this.Salir())
+        this.micBitmap := 0, this.micState := ""
+        this.PaintMic("idle")
+    }
+
+    ShowStartup() {
+        this.ShowIcon(true)
+    }
+
+    IconArea(x, y, &left, &top, &right, &bottom) {
+        nearest := MonitorGetPrimary(), distance := 1.0e30
+        Loop MonitorGetCount() {
+            MonitorGetWorkArea(A_Index, &l, &t, &r, &b)
+            d := Max(l-x,0,x-r)**2 + Max(t-y,0,y-b)**2
+            if d < distance
+                distance := d, nearest := A_Index
+        }
+        MonitorGetWorkArea(nearest, &left, &top, &right, &bottom)
+    }
+
+    ShowIcon(initial := false) {
+        if !this.iconReady {
+            MonitorGetWorkArea(MonitorGetPrimary(), &l, &t, &r, &b)
+            x := IniRead(this.config, "icono", "x", r-Round(64*A_ScreenDPI/96))
+            y := IniRead(this.config, "icono", "y", (t+b)/2)
+            this.iconFree := IniRead(this.config, "icono", "libre", "0") = "1"
+        } else
+            this.WindowRect(this.bubble, &x, &y, &w, &h)
+        this.Place(this.bubble, x, y, 56, 56)
+        this.iconReady := true
+        this.SnapIcon(this.cfg["anchor"] = "1" && !this.iconFree)
+        this.bubble.Show("NoActivate")
+        this.WindowRect(this.bubble, &x, &y, &w, &h)
+        region := DllCall("CreateRoundRectRgn", "int", 0, "int", 0, "int", w+1, "int", h+1,
+            "int", Round(22*A_ScreenDPI/96), "int", Round(22*A_ScreenDPI/96), "ptr")
+        if !DllCall("SetWindowRgn", "ptr", this.bubble.Hwnd, "ptr", region, "int", true)
+            DllCall("DeleteObject", "ptr", region)
+        this.folded := true
+    }
+
+    SnapIcon(force := false) {
+        this.WindowRect(this.bubble, &x, &y, &w, &h)
+        this.IconArea(x+w/2, y+h/2, &l, &t, &r, &b)
+        x := Max(l, Min(x, r-w)), y := Max(t, Min(y, b-h))
+        gap := Round(6*A_ScreenDPI/96)
+        side := Abs(x-l) <= Abs(r-x-w) ? l+gap : r-w-gap
+        near := Abs(x-side) <= Round(32*A_ScreenDPI/96)
+        if this.cfg["anchor"] = "1" && (force || near)
+            x := side, this.iconFree := false
+        else
+            this.iconFree := true
+        WinMove(Round(x), Round(y), , , "ahk_id " this.bubble.Hwnd)
+        IniWrite(Round(x), this.config, "icono", "x")
+        IniWrite(Round(y), this.config, "icono", "y")
+        IniWrite(this.iconFree ? "1" : "0", this.config, "icono", "libre")
+    }
+
+    DockPointer(wParam, lParam, msg, hwnd) {
+        if hwnd != this.mic.Hwnd && hwnd != this.bubble.Hwnd
+            return
+        MouseGetPos(&mouseX, &mouseY)
+        DllCall("ReleaseCapture")
+        SendMessage(0xA1, 2, 0, , "ahk_id " this.bubble.Hwnd)
+        MouseGetPos(&endX, &endY)
+        if Abs(endX-mouseX)+Abs(endY-mouseY) < 5
+            this.ShowMain()
+        else
+            this.SnapIcon()
+        return 0
+    }
+
+    DockMenu() {
+        options := Menu()
+        options.Add("Abrir panel", (*) => this.ShowMain())
+        options.Add("Abrir archivo…", (*) => (this.ShowMain(), this.Importar()))
+        if IsObject(this.job) && this.job.action = "capture"
+            options.Add("Detener y guardar", (*) => this.Detener())
+        options.Add("Ajustes", (*) => this.OpenSettings())
+        options.Add("Salir", (*) => this.Salir())
+        options.Show()
+    }
+
+    PaintMic(state) {
+        if this.micState = state
+            return
+        this.micState := state
+        scale := A_ScreenDPI/96, size := Round(56*scale), big := size*3
+        screen := DllCall("GetDC", "ptr", 0, "ptr")
+        dc := DllCall("CreateCompatibleDC", "ptr", screen, "ptr")
+        bitmap := DllCall("CreateCompatibleBitmap", "ptr", screen, "int", big, "int", big, "ptr")
+        old := DllCall("SelectObject", "ptr", dc, "ptr", bitmap, "ptr")
+        brush := DllCall("CreateSolidBrush", "uint", this.Color("212121"), "ptr")
+        rect := Buffer(16,0), NumPut("int",big,"int",big,rect,8)
+        DllCall("FillRect", "ptr",dc,"ptr",rect,"ptr",brush)
+        DllCall("DeleteObject","ptr",brush)
+        s := 3*scale
+        this.DrawMic(dc, 28*s, 26*s, s, "F1F1F1")
+        if state != "idle" {
+            brush := DllCall("CreateSolidBrush", "uint", this.Color(state = "recording" ? "FF0033" : "AAAAAA"), "ptr")
+            oldBrush := DllCall("SelectObject","ptr",dc,"ptr",brush,"ptr")
+            DllCall("Ellipse","ptr",dc,"int",Round(39*s),"int",Round(39*s),"int",Round(47*s),"int",Round(47*s))
+            DllCall("SelectObject","ptr",dc,"ptr",oldBrush)
+            DllCall("DeleteObject","ptr",brush)
+        }
+        small := DllCall("CreateCompatibleDC","ptr",screen,"ptr")
+        reduced := DllCall("CreateCompatibleBitmap","ptr",screen,"int",size,"int",size,"ptr")
+        oldSmall := DllCall("SelectObject","ptr",small,"ptr",reduced,"ptr")
+        DllCall("SetStretchBltMode","ptr",small,"int",4)
+        DllCall("StretchBlt","ptr",small,"int",0,"int",0,"int",size,"int",size,"ptr",dc,"int",0,"int",0,"int",big,"int",big,"uint",0xCC0020)
+        DllCall("SelectObject","ptr",small,"ptr",oldSmall)
+        DllCall("DeleteDC","ptr",small)
+        DllCall("SelectObject","ptr",dc,"ptr",old)
+        DllCall("DeleteObject","ptr",bitmap)
+        DllCall("DeleteDC","ptr",dc)
+        DllCall("ReleaseDC","ptr",0,"ptr",screen)
+        previous := SendMessage(0x172,0,reduced,this.mic)
+        if previous
+            DllCall("DeleteObject","ptr",previous)
+        this.micBitmap := reduced
+    }
+
+    DrawMic(dc, x, y, scale, color) {
+        pen := DllCall("CreatePen","int",0,"int",Max(1,Round(2*scale)),"uint",this.Color(color),"ptr")
+        oldPen := DllCall("SelectObject","ptr",dc,"ptr",pen,"ptr")
+        oldBrush := DllCall("SelectObject","ptr",dc,"ptr",DllCall("GetStockObject","int",5,"ptr"),"ptr")
+        DllCall("RoundRect","ptr",dc,"int",Round(x-5*scale),"int",Round(y-13*scale),"int",Round(x+5*scale),"int",Round(y+4*scale),"int",Round(10*scale),"int",Round(10*scale))
+        DllCall("Arc","ptr",dc,"int",Round(x-10*scale),"int",Round(y-8*scale),"int",Round(x+10*scale),"int",Round(y+11*scale),"int",Round(x-10*scale),"int",Round(y),"int",Round(x+10*scale),"int",Round(y))
+        this.Line(dc,Round(x),Round(y+11*scale),Round(x),Round(y+17*scale))
+        this.Line(dc,Round(x-6*scale),Round(y+17*scale),Round(x+6*scale),Round(y+17*scale))
+        DllCall("SelectObject","ptr",dc,"ptr",oldBrush)
+        DllCall("SelectObject","ptr",dc,"ptr",oldPen)
+        DllCall("DeleteObject","ptr",pen)
     }
 
     RegisterWindow(g, key, minW, minH, defaultW, defaultH) {
@@ -231,7 +372,6 @@ class ClaseCaptura {
             this.sizes[key] := {w: width, h: height}
         switch key {
             case "main": this.ResizeMain(width, height)
-            case "bubble": this.ResizeBubble(width, height)
             case "settings": this.ResizeSettings(width, height)
             case "review": this.ResizeReview(minMax, width, height)
         }
@@ -247,7 +387,7 @@ class ClaseCaptura {
     }
 
     HitTest(wParam, lParam, msg, hwnd) {
-        if !this.windows.Has(hwnd) || (this.windows[hwnd] != "main" && this.windows[hwnd] != "bubble")
+        if !this.windows.Has(hwnd) || this.windows[hwnd] != "main"
             return
         if WinGetMinMax("ahk_id " hwnd) != 0
             return
@@ -306,21 +446,9 @@ class ClaseCaptura {
             this.MoveControl(control, margin+(i-1)*(bottomWidth+10), height-50, bottomWidth, 34)
     }
 
-    ResizeBubble(width, height) {
-        this.bubbleTitle.Move(8, 9, width-16, 20)
-        this.bubbleClock.Move(8, 32, width-16, 20)
-        this.MoveControl(this.bubbleOpen, 8, height-(this.recordButtonsVisible ? 80 : 42), width-16, 32)
-        this.MoveControl(this.bubbleStop, 8, height-42, width-16, 32)
-    }
-
     RecordControls(show) {
         this.recordButtonsVisible := show
-        this.bubbleStop.Visible := show
-        this.bubble.Opt("+MinSize120x" (show ? 138 : 100))
-        if show
-            this.sizes["bubble"].h := Max(138, this.sizes["bubble"].h)
-        if this.folded
-            this.bubble.Show(Format("w{} h{} NoActivate", this.sizes["bubble"].w, this.sizes["bubble"].h))
+        this.PaintMic(show ? "recording" : "idle")
     }
 
     CaptureSettingsLayout(g) {
@@ -332,11 +460,19 @@ class ClaseCaptura {
     }
 
     ResizeSettings(width, height) {
-        sx := width/590, sy := height/612
+        sx := width/590, sy := height/740
         for item in this.settingsLayout {
             h := Max(item.h, item.h*sy)
             this.MoveControl(item.control, item.x*sx, item.y*sy, item.w*sx, h)
         }
+    }
+
+    WindowRect(g, &x, &y, &w, &h) {
+        rect := Buffer(16, 0)
+        if !DllCall("GetWindowRect", "ptr", g.Hwnd, "ptr", rect)
+            throw Error("No se pudo obtener la posición de la ventana.")
+        x := NumGet(rect, 0, "int"), y := NumGet(rect, 4, "int")
+        w := NumGet(rect, 8, "int")-x, h := NumGet(rect, 12, "int")-y
     }
 
     Place(g, x, y, w, h) {
@@ -361,7 +497,7 @@ class ClaseCaptura {
         y := Max(t, Min(y, b - Round(h * scale)))
         g.Show(Format("x{} y{} w{} h{}", Round(x), Round(y), w, h))
         ; Con +Resize el marco también cuenta para mantener el borde visible.
-        g.GetPos(&actualX, &actualY, &outerW, &outerH)
+        this.WindowRect(g, &actualX, &actualY, &outerW, &outerH)
         WinMove(Max(l,Min(actualX,r-outerW)), Max(t,Min(actualY,b-outerH)), , , "ahk_id " g.Hwnd)
     }
 
@@ -370,7 +506,7 @@ class ClaseCaptura {
         SendMessage(0xA1, 2, 0, , "ahk_id " g.Hwnd)
     }
 
-    Button(g, text, icon, x, y, width, height, callback, color := "252930") {
+    Button(g, text, icon, x, y, width, height, callback, color := "272727") {
         ctrl := g.AddText(Format("x{} y{} w{} h{} +0xE +0x100", x, y, width, height))
         data := {text: text, icon: icon, width: width, height: height, color: color, bitmap: 0, gui: g.Hwnd}
         this.buttons[ctrl.Hwnd] := data
@@ -386,7 +522,7 @@ class ClaseCaptura {
         dc := DllCall("CreateCompatibleDC", "ptr", screen, "ptr")
         bmp := DllCall("CreateCompatibleBitmap", "ptr", screen, "int", w, "int", h, "ptr")
         oldBitmap := DllCall("SelectObject", "ptr", dc, "ptr", bmp, "ptr")
-        base := this.Color("101114"), fill := this.Color(d.color)
+        base := this.Color("0F0F0F"), fill := this.Color(d.color)
         brush := DllCall("CreateSolidBrush", "uint", base, "ptr")
         rect := Buffer(16, 0), NumPut("int", w, "int", h, rect, 8)
         DllCall("FillRect", "ptr", dc, "ptr", rect, "ptr", brush)
@@ -398,13 +534,15 @@ class ClaseCaptura {
         DllCall("RoundRect", "ptr", dc, "int", 0, "int", 0, "int", w, "int", h, "int", Round(14*s), "int", Round(14*s))
         DllCall("SelectObject", "ptr", dc, "ptr", oldPen)
         DllCall("DeleteObject", "ptr", pen)
-        ink := this.Color("E9EBF0")
+        ink := this.Color("F1F1F1")
         pen := DllCall("CreatePen", "int", 0, "int", Max(1, Round(1.6*s)), "uint", ink, "ptr")
         DllCall("SelectObject", "ptr", dc, "ptr", pen)
         DllCall("SelectObject", "ptr", dc, "ptr", DllCall("GetStockObject", "int", 5, "ptr"))
         ix := Round(18*s), iy := Round(h/2), radius := Round(6*s)
-        if d.icon = "record" {
-            red := DllCall("CreateSolidBrush", "uint", this.Color("FF526D"), "ptr")
+        if d.icon = "mic" {
+            this.DrawMic(dc, ix, iy-2*s, .6*s, "F1F1F1")
+        } else if d.icon = "record" {
+            red := DllCall("CreateSolidBrush", "uint", this.Color("FF0033"), "ptr")
             DllCall("SelectObject", "ptr", dc, "ptr", red)
             DllCall("Ellipse", "ptr", dc, "int", ix-radius, "int", iy-radius, "int", ix+radius, "int", iy+radius)
             DllCall("SelectObject", "ptr", dc, "ptr", brush)
@@ -486,13 +624,22 @@ class ClaseCaptura {
     }
 
     ShowMain(center := false) {
-        if this.folded
-            this.bubble.GetPos(&x, &y)
-        else
+        if !this.folded && this.mainShown && !center {
+            this.main.Show()
+            WinActivate("ahk_id " this.main.Hwnd)
+            return
+        }
+        if this.iconReady {
+            this.WindowRect(this.bubble, &ix, &iy, &iw, &ih)
+            this.IconArea(ix+iw/2, iy+ih/2, &l, &t, &r, &b)
+            scale := A_ScreenDPI/96
+            x := ix < (l+r)/2 ? ix+iw+12 : ix-this.sizes["main"].w*scale-12
+            y := iy+ih/2-this.sizes["main"].h*scale/2
+        } else
             this.main.GetPos(&x, &y)
         this.folded := false
         this.bubble.Hide()
-        if WinGetMinMax("ahk_id " this.main.Hwnd) != 0
+        if DllCall("IsIconic", "ptr", this.main.Hwnd)
             this.main.Restore()
         if center {
             MonitorGetWorkArea(MonitorGetPrimary(), &l, &t, &r, &b)
@@ -501,26 +648,29 @@ class ClaseCaptura {
             y := t+Max(0,(b-t-this.sizes["main"].h*scale)/2)
         }
         this.Place(this.main, x, y, this.sizes["main"].w, this.sizes["main"].h)
+        this.mainShown := true
         WinActivate("ahk_id " this.main.Hwnd)
+        if this.pendingAI {
+            this.pendingAI := false
+            this.Revisar()
+            this.ShowAIReview()
+        }
     }
 
     Plegar() {
-        if !DllCall("IsWindowVisible", "ptr", this.main.Hwnd) && !DllCall("IsWindowVisible", "ptr", this.bubble.Hwnd) {
-            this.ShowMain(true)
+        if this.folded {
+            this.ShowMain()
             return
         }
         this.SaveSizes()
-        this.folded := !this.folded
-        if this.folded {
-            this.main.GetPos(&x, &y)
-            IniWrite(x, this.config, "ventana", "x"), IniWrite(y, this.config, "ventana", "y")
-            this.main.Hide()
-            this.Place(this.bubble, x, y, this.sizes["bubble"].w, this.sizes["bubble"].h)
-        } else {
-            this.bubble.GetPos(&x, &y)
-            this.bubble.Hide()
-            this.Place(this.main, x, y, this.sizes["main"].w, this.sizes["main"].h)
-        }
+        this.main.Hide()
+        if IsObject(this.settings)
+            this.settings.Hide()
+        if IsObject(this.review)
+            this.review.Hide()
+        if IsObject(this.aiWindow)
+            this.aiWindow.Hide()
+        this.ShowIcon()
     }
 
     Busy() {
@@ -534,6 +684,13 @@ class ClaseCaptura {
     Tell(text) {
         this.lastMessage := text
         this.message.Value := text
+    }
+
+    UpdateSourceLabel() {
+        title := this.project != "" ? IniRead(this.project "\proyecto.ini", "estado", "title", "") : ""
+        if title = ""
+            SplitPath(this.source, &title)
+        this.fileLabel.Text := title = "" ? "Ningún archivo seleccionado" : title
     }
 
     SetModelHelp(needed) {
@@ -550,19 +707,94 @@ class ClaseCaptura {
     }
 
     Importar(path := "") {
-        if this.Busy() || !this.CanLeaveReview()
-            return
+        if this.Busy()
+            return false
         if path = "" {
             this.main.Opt("+OwnDialogs")
-            path := FileSelect(1, , "Abrir grabación", "Audio y vídeo (*.mp3; *.mp4; *.m4a; *.wav; *.mkv; *.webm; *.flac; *.ogg; *.wma; *.mov)")
+            path := FileSelect("M3", , "Abrir audio o vídeo · se conservará sólo el audio", "Medios (*.mp4;*.mkv;*.mov;*.avi;*.webm;*.m4v;*.mpeg;*.mpg;*.mts;*.m2ts;*.ts;*.wmv;*.flv;*.3gp;*.mxf;*.mp3;*.wav;*.m4a;*.aac;*.flac;*.ogg;*.opus;*.wma;*.aif;*.aiff;*.amr;*.m4b;*.mp2;*.ac3;*.caf;*.weba)")
+        }
+        if path is Array {
+            if path.Length
+                this.DropFiles(path)
+            return
         }
         if path = "" || !FileExist(path) || InStr(FileExist(path), "D")
-            return
+            return false
+        if !this.CanLeaveReview()
+            return false
         this.CloseReview()
         this.project := "", this.source := path
         SplitPath(path, &name)
         this.fileLabel.Text := name
         this.Tell("Archivo abierto. Pulsa Transcribir para crear su proyecto.")
+        return true
+    }
+
+    DropFiles(files) {
+        valid := []
+        for path in files
+            if FileExist(path) && !InStr(FileExist(path), "D")
+                valid.Push(path)
+        if !valid.Length {
+            this.Tell("Suelta archivos de audio o vídeo, no carpetas.")
+            return
+        }
+        this.ShowMain()
+        if IsObject(this.job) {
+            for path in valid
+                this.pendingFiles.Push(path)
+            if this.job.action = "transcribe"
+                this.autoQueue := true
+        } else {
+            if !this.Importar(valid.RemoveAt(1))
+                return
+            this.pendingFiles := []
+            for path in valid
+                this.pendingFiles.Push(path)
+        }
+        this.UpdateQueue()
+        if this.pendingFiles.Length
+            this.Tell(this.pendingFiles.Length " archivos más en cola. Se procesarán uno por uno al transcribir.")
+    }
+
+    UpdateQueue() {
+        this.PaintButton(this.bottomButtons[2], this.pendingFiles.Length ? "Cola: " this.pendingFiles.Length : "Cola / proyectos")
+    }
+
+    QueueMenu() {
+        options := Menu()
+        options.Add("Abrir un proyecto…", (*) => this.OpenProject())
+        if this.pendingFiles.Length {
+            options.Add("Transcribir la cola", (*) => this.Transcribir())
+            options.Add("Ver archivos pendientes", (*) => this.ShowQueue())
+        }
+        options.Show()
+    }
+
+    ShowQueue() {
+        text := ""
+        for path in this.pendingFiles
+            text .= path "`n"
+        MsgBox(text = "" ? "La cola está vacía." : text, "Archivos pendientes", "4096")
+    }
+
+    NextQueued() {
+        if !this.pendingFiles.Length {
+            this.autoQueue := false
+            if this.queueErrors.Length {
+                text := "Algunos archivos no se pudieron transcribir:`n"
+                for errorText in this.queueErrors
+                    text .= errorText "`n"
+                this.Tell(text)
+            }
+            return false
+        }
+        this.CloseReview()
+        this.project := "", this.source := this.pendingFiles.RemoveAt(1)
+        this.UpdateSourceLabel()
+        this.UpdateQueue()
+        this.StartJob("transcribe")
+        return true
     }
 
     OpenProject() {
@@ -578,7 +810,7 @@ class ClaseCaptura {
         }
         this.CloseReview()
         this.project := folder, this.source := IniRead(folder "\proyecto.ini", "estado", "source", "")
-        this.fileLabel.Text := this.source
+        this.UpdateSourceLabel()
         this.Tell("Proyecto abierto. Puedes revisar la transcripción o crear apuntes.")
     }
 
@@ -636,9 +868,15 @@ class ClaseCaptura {
             return
         }
         if this.project != "" && FileExist(this.project "\transcripcion.json") {
+            if this.pendingFiles.Length {
+                this.autoQueue := true, this.queueErrors := []
+                this.NextQueued()
+                return
+            }
             this.Tell("Ya existe una transcripción. Usa Revisar texto; vuelve a abrir el archivo si quieres otra versión.")
             return
         }
+        this.autoQueue := this.pendingFiles.Length > 0, this.queueErrors := []
         this.StartJob("transcribe")
     }
 
@@ -675,6 +913,7 @@ class ClaseCaptura {
             if action = "save" && IsObject(this.review)
                 this.editor.Enabled := false, this.lv.Enabled := false
             this.requestStop := false, this.state := "working"
+            this.PaintMic("working")
             this.Tell("Preparando…")
             if action = "capture" {
                 this.PaintButton(this.recordButton, "Detener")
@@ -712,8 +951,7 @@ class ClaseCaptura {
         clock := status = "recording" ? this.Time(seconds) : this.Time(elapsed)
         level := IniRead(path, "estado", "level", "0")
         this.clock.Text := (status = "recording" ? "Audio " level "% · " : "En proceso · ") clock
-        this.bubbleClock.Text := clock
-        this.bubbleTitle.Text := this.requestStop && job.action = "capture" ? "GUARDANDO" : status = "recording" ? "GRABANDO" : "EN PROCESO"
+        this.PaintMic(status = "recording" ? "recording" : "working")
         A_IconTip := "Clase Captura · " clock " · " message
         project := IniRead(path, "estado", "project", "")
         if project != ""
@@ -736,9 +974,8 @@ class ClaseCaptura {
             if IsObject(this.review)
                 this.editor.Enabled := true, this.lv.Enabled := true
             this.state := "idle"
-            this.PaintButton(this.recordButton, "Grabar")
+            this.PaintButton(this.recordButton, "Grabar audio")
             this.RecordControls(false)
-            this.bubbleTitle.Text := "CAPTURA", this.bubbleClock.Text := "Lista"
             this.clock.Text := "Listo · procesamiento local"
             if status != "done" && status != "error" && status != "cancelled"
                 message := "El motor se cerró sin confirmar el resultado. Abre Mis archivos para revisar los parciales."
@@ -750,7 +987,7 @@ class ClaseCaptura {
                 this.source := source
             IniWrite(this.project, this.config, "sesion", "project")
             IniWrite(this.source, this.config, "sesion", "source")
-            this.fileLabel.Text := this.source = "" ? "Sin archivo" : this.source
+            this.UpdateSourceLabel()
             if status = "done" && job.action = "save" {
                 this.dirty := false
                 if IsObject(this.review)
@@ -758,8 +995,24 @@ class ClaseCaptura {
             }
             if status = "done" && job.action = "inspect"
                 this.OpenSettings()
-            if status = "done" && job.action = "transcribe"
-                this.Revisar()
+            if job.action = "transcribe" && this.autoQueue {
+                if status != "done"
+                    this.queueErrors.Push(this.source ": " message)
+                if status != "cancelled" && IniRead(path, "estado", "code", "") != "model_missing" && this.NextQueued()
+                    return
+                this.autoQueue := false
+            }
+            if status = "done" && (job.action = "transcribe" || job.action = "apply_polish") {
+                this.CloseReview()
+                if !this.folded
+                    this.Revisar()
+            }
+            if status = "done" && job.action = "polish" {
+                if this.folded
+                    this.pendingAI := true
+                else
+                    this.ShowAIReview()
+            }
             if status = "error"
                 TrayTip(message, "Clase Captura · operación fallida", 3)
         }
@@ -788,6 +1041,8 @@ class ClaseCaptura {
     }
 
     OpenSettings() {
+        if this.folded
+            this.ShowMain()
         if IsObject(this.settings) {
             if IsObject(this.job) {
                 this.settings.Show()
@@ -817,13 +1072,13 @@ class ClaseCaptura {
         try monitor.Choose(Min(Integer(this.cfg["monitor"]), names.Length))
         this.fields["monitor"] := monitor
         this.Button(g, "Región…", "", 430, 174, 140, 30, (*) => this.ChooseRegion())
-        this.regionLabel := g.AddText("x20 y216 w550 h24 c8E96A8", this.cfg["region"] = "" ? "Captura: pantalla completa" : "Región: " this.cfg["region"])
+        this.regionLabel := g.AddText("x20 y216 w550 h24 cAAAAAA", this.cfg["region"] = "" ? "Captura: pantalla completa" : "Región: " this.cfg["region"])
         this.Button(g, "Pantalla completa", "", 20, 246, 180, 30, (*) => this.ClearRegion())
         g.AddText("x225 y252 w40", "FPS")
         fps := g.AddDropDownList("x267 y246 w86 Choose2", ["15", "20", "30"])
         fps.Choose(this.cfg["fps"] = "15" ? 1 : this.cfg["fps"] = "30" ? 3 : 2), this.fields["fps"] := fps
         g.AddText("x370 y252 w105", "Límite (min)")
-        this.fields["limit"] := g.AddEdit("x484 y246 w86 Number Background252930", this.cfg["limit"])
+        this.fields["limit"] := g.AddEdit("x484 y246 w86 Number Background272727", this.cfg["limit"])
         g.AddText("x20 y297 w160", "Modelo de voz")
         models := ["tiny", "base", "small", "medium", "large-v3-turbo", "large-v3"]
         model := g.AddDropDownList("x190 y292 w220 Choose3", models)
@@ -839,19 +1094,28 @@ class ClaseCaptura {
         language := g.AddDropDownList("x190 y372 w380 Choose1", ["Español", "Detectar automáticamente", "Inglés"])
         language.Choose(Map("es",1,"auto",2,"en",3).Get(this.cfg["language"],1)), this.fields["language"] := language
         g.AddText("x20 y418 w160", "Modelo local de Ollama")
-        available := StrSplit(IniRead(this.data "\dispositivos.ini", "ollama", "models", ""), "|")
-        ollama := g.AddComboBox("x190 y412 w380", available)
-        ollama.Text := this.cfg["ollama"], this.fields["ollama"] := ollama
+        available := ["Automático (local)"]
+        for name in StrSplit(IniRead(this.data "\dispositivos.ini", "ollama", "models", ""), "|")
+            if name != ""
+                available.Push(name)
+        ollama := g.AddComboBox("x190 y412 w265", available)
+        ollama.Text := this.cfg["ollama"] = "" ? "Automático (local)" : this.cfg["ollama"], this.fields["ollama"] := ollama
+        this.Button(g, "Abrir Ollama", "", 470, 412, 100, 30, (*) => this.OpenOllama())
         g.AddText("x20 y458 w160", "Carpeta de proyectos")
-        this.fields["output"] := g.AddEdit("x190 y452 w380 Background252930", this.cfg["output"])
-        g.AddText("x20 y498 w550 h42 c8E96A8", "Descargar requiere internet. Transcribir usa sólo modelos descargados. Los apuntes usan Ollama local; escribe su nombre exacto.")
-        this.Button(g, "Guardar y detectar fuentes", "", 20, 552, 268, 40, (*) => this.DetectDevices())
-        this.Button(g, "Guardar", "", 306, 552, 126, 40, (*) => this.SaveSettings(true), "213B52")
-        this.Button(g, "Cerrar", "", 444, 552, 126, 40, (*) => g.Hide())
+        this.fields["output"] := g.AddEdit("x190 y452 w380 Background272727", this.cfg["output"])
+        g.AddText("x20 y498 w160", "Contexto de la clase")
+        this.fields["context"] := g.AddEdit("x190 y492 w380 Limit350 Background272727", this.cfg["context"])
+        g.AddText("x20 y538 w160", "Glosario / nombres")
+        this.fields["vocabulary"] := g.AddEdit("x190 y532 w380 Limit650 Background272727", this.cfg["vocabulary"])
+        this.fields["anchor"] := g.AddCheckbox("x20 y578 w550 Checked" this.cfg["anchor"], "Atraer el micrófono a los laterales al acercarlo")
+        g.AddText("x20 y616 w550 h48 cAAAAAA", "El contexto y el glosario orientan al reconocedor. La revisión con IA es opcional y se compara antes de aplicar. Descargar el modelo requiere internet.")
+        this.Button(g, "Guardar y detectar fuentes", "", 20, 680, 268, 40, (*) => this.DetectDevices())
+        this.Button(g, "Guardar", "", 306, 680, 126, 40, (*) => this.SaveSettings(true), "3F1A23")
+        this.Button(g, "Cerrar", "", 444, 680, 126, 40, (*) => g.Hide())
         g.OnEvent("Close", (*) => g.Hide())
         this.ThemeControls(g)
         this.CaptureSettingsLayout(g)
-        this.RegisterWindow(g, "settings", 480, 520, 590, 612)
+        this.RegisterWindow(g, "settings", 480, 580, 590, 740)
         if this.folded
             this.bubble.GetPos(&x, &y)
         else
@@ -896,6 +1160,11 @@ class ClaseCaptura {
             this.cfg["screen"] := f["screen"].Value, this.cfg["monitor"] := f["monitor"].Value
             this.cfg["model"] := f["model"].Text, this.cfg["fps"] := f["fps"].Text
             this.cfg["ollama"] := Trim(f["ollama"].Text)
+            if this.cfg["ollama"] = "Automático (local)"
+                this.cfg["ollama"] := ""
+            this.cfg["context"] := Trim(f["context"].Value)
+            this.cfg["vocabulary"] := Trim(f["vocabulary"].Value)
+            this.cfg["anchor"] := f["anchor"].Value
             for key in ["mic_id", "system_id"]
                 this.cfg[key] := f[key].ids[f[key].control.Value]
             this.Persist()
@@ -945,7 +1214,7 @@ class ClaseCaptura {
         WinSetTransparent(60, overlay)
         ToolTip("Arrastra una región dentro de una pantalla. Esc para cancelar.")
         outline := Gui("-Caption +AlwaysOnTop +ToolWindow -DPIScale")
-        outline.BackColor := "FF526D"
+        outline.BackColor := "FF0033"
         try {
             while !GetKeyState("LButton", "P") && !cancelled
                 Sleep(20)
@@ -991,21 +1260,22 @@ class ClaseCaptura {
         g := Gui("+AlwaysOnTop +Resize", "Transcripción · Clase Captura")
         this.review := g
         this.Dark(g)
-        this.lv := g.AddListView("x16 y16 w788 h290 -Multi Background1B1E24 cE9EBF0", ["Tiempo", "Texto"])
+        this.lv := g.AddListView("x16 y16 w788 h290 -Multi Background181818 cF1F1F1", ["Tiempo", "Texto"])
         for row in this.rows
             this.lv.Add(, this.Time(Floor(Number(row[1]))), row[3])
         this.lv.ModifyCol(1, 100), this.lv.ModifyCol(2, 650)
         this.lv.OnEvent("ItemSelect", (ctrl,row,selected) => this.SelectRow(row,selected))
         this.lv.OnEvent("DoubleClick", (ctrl,row) => this.FocusEditor(row))
-        this.editor := g.AddEdit("x16 y320 w788 h110 Multi WantTab Background1B1E24 cE9EBF0")
+        this.editor := g.AddEdit("x16 y320 w788 h110 Multi WantTab Background181818 cF1F1F1")
         this.editor.SetFont("s12", "Consolas")
         this.editor.OnEvent("Change", (*) => this.MarkDirty())
         this.reviewButtons := []
         for i, data in [["Escuchar 15 s",(*) => this.Listen()], ["Guardar edición",(*) => this.SaveReview()],
-            ["Crear apuntes",(*) => this.Notes()], ["Ver documento",(*) => this.ViewDocument()], ["Carpeta",(*) => this.OpenFolder()]] {
+            ["Revisar con IA",(*) => this.Polish()], ["Crear apuntes",(*) => this.Notes()],
+            ["Ver original",(*) => this.ViewOriginal()], ["Ver documento",(*) => this.ViewDocument()]] {
             this.reviewButtons.Push(this.Button(g, data[1], "", 16+(i-1)*160, 448, 148, 38, data[2]))
         }
-        this.reviewHint := g.AddText("x16 y500 w788 h40 c8E96A8", "Selecciona una frase para editarla. Doble clic lleva al editor. Guardar actualiza todos los formatos; los tiempos se conservan.")
+        this.reviewHint := g.AddText("x16 y500 w788 h40 cAAAAAA", "Selecciona una frase para editarla. Doble clic lleva al editor. Guardar actualiza todos los formatos; los tiempos se conservan.")
         g.OnEvent("Close", (*) => this.HideReview())
         g.OnEvent("Escape", (*) => this.HideReview())
         this.ThemeControls(g)
@@ -1021,12 +1291,14 @@ class ClaseCaptura {
     ResizeReview(minMax, width, height) {
         if minMax = -1 || !IsObject(this.reviewHint)
             return
-        listHeight := Max(180,height-260)
+        columns := width >= 1000 ? 6 : 3
+        rows := Ceil(this.reviewButtons.Length/columns)
+        listHeight := Max(140,height-210-rows*44)
         this.lv.Move(16,16,width-32,listHeight)
         this.editor.Move(16,listHeight+30,width-32,100)
         this.lv.ModifyCol(2, Max(180, width-148))
         for i, btn in this.reviewButtons {
-            this.MoveControl(btn, 16+(i-1)*((width-32)/5),height-100,(width-48)/5,38)
+            this.MoveControl(btn, 16+Mod(i-1,columns)*((width-32)/columns),height-52-rows*44+Floor((i-1)/columns)*44,(width-48)/columns,38)
         }
         this.reviewHint.Move(16,height-50,width-32,40)
     }
@@ -1083,11 +1355,6 @@ class ClaseCaptura {
             this.Tell("Guarda la edición antes de crear apuntes.")
             return
         }
-        if this.cfg["ollama"] = "" {
-            this.OpenSettings()
-            this.Tell("Elige un modelo local de Ollama en Ajustes.")
-            return
-        }
         this.StartJob("notes")
     }
 
@@ -1095,6 +1362,84 @@ class ClaseCaptura {
         path := this.project "\clase.docx"
         if FileExist(path)
             Run('"' path '"')
+    }
+
+    Polish() {
+        if this.Busy()
+            return
+        if this.dirty {
+            MsgBox("Guarda la edición antes de solicitar la revisión con IA.", "Revisión", "4096 Iconi")
+            return
+        }
+        this.StartJob("polish")
+    }
+
+    OpenOllama() {
+        path := EnvGet("LOCALAPPDATA") "\Programs\Ollama\ollama app.exe"
+        if FileExist(path)
+            Run('"' path '"')
+        else
+            MsgBox("Abre Ollama desde Inicio. Si no está instalado, la transcripción seguirá funcionando; sólo la revisión y los apuntes necesitan ese componente.", "Ollama local", "4096 Iconi")
+    }
+
+    ViewOriginal() {
+        path := this.project "\transcripcion-original.txt"
+        if FileExist(path)
+            Run('notepad.exe "' path '"')
+    }
+
+    ShowAIReview() {
+        path := this.project "\revision-ia.tsv"
+        rows := []
+        for line in StrSplit(FileRead(path, "UTF-8"), "`n", "`r") {
+            fields := StrSplit(line, "`t", , 3)
+            if fields.Length = 3
+                rows.Push(fields)
+        }
+        if !rows.Length {
+            MsgBox("La revisión no propuso cambios que superaran las comprobaciones. Se conserva el texto actual.", "Revisión con IA", "4096 Iconi")
+            return
+        }
+        if IsObject(this.aiWindow)
+            this.DestroyGui(this.aiWindow)
+        g := Gui("+AlwaysOnTop +Resize +MinSize700x430 +Owner" this.review.Hwnd, "Revisión con IA · comparar antes de aplicar")
+        this.aiWindow := g
+        this.Dark(g)
+        title := g.AddText("x16 y16 w880 h30", "Sugerencias de IA local")
+        title.SetFont("s15 bold")
+        hint := g.AddText("x16 y52 w880 h42 cAAAAAA", "Comprueba los cambios contra el audio. La IA puede equivocarse; no se aplicó nada todavía. Se conservará el original.")
+        list := g.AddListView("x16 y102 w880 h265 Background181818 cF1F1F1", ["Tiempo", "Texto actual", "Propuesta"])
+        for row in rows
+            list.Add(, row*)
+        list.ModifyCol(1,80), list.ModifyCol(2,380), list.ModifyCol(3,380)
+        apply := this.Button(g, "Aplicar sugerencias", "", 16, 385, 280, 38, (*) => this.ApplyAI(), "3F1A23")
+        close := this.Button(g, "Conservar texto actual", "", 310, 385, 280, 38, (*) => g.Hide())
+        g.OnEvent("Size", (guiObj,mm,w,h) => this.ResizeAI(mm,w,h,title,hint,list,apply,close))
+        g.OnEvent("Close", (*) => g.Hide())
+        g.OnEvent("Escape", (*) => g.Hide())
+        this.ThemeControls(g)
+        g.Show("w912 h445")
+    }
+
+    ResizeAI(minMax,w,h,title,hint,list,apply,close) {
+        if minMax = -1
+            return
+        title.Move(16,16,w-32,30), hint.Move(16,52,w-32,42)
+        list.Move(16,102,w-32,h-180)
+        list.ModifyCol(2,Max(220,(w-130)/2)), list.ModifyCol(3,Max(220,(w-130)/2))
+        this.MoveControl(apply,16,h-60,(w-48)/2,38)
+        this.MoveControl(close,32+(w-48)/2,h-60,(w-48)/2,38)
+    }
+
+    ApplyAI() {
+        if this.Busy()
+            return
+        if this.dirty {
+            MsgBox("Hay cambios pendientes en el editor. Guárdalos y genera otra revisión.", "Revisión", "4096 Iconi")
+            return
+        }
+        this.aiWindow.Hide()
+        this.StartJob("apply_polish")
     }
 
     CanLeaveReview() {
@@ -1108,6 +1453,9 @@ class ClaseCaptura {
     }
 
     CloseReview() {
+        if IsObject(this.aiWindow)
+            this.DestroyGui(this.aiWindow)
+        this.aiWindow := 0
         if IsObject(this.review)
             this.DestroyGui(this.review)
         this.review := 0, this.dirty := false, this.selected := 0
