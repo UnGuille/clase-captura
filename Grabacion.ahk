@@ -64,6 +64,7 @@
         for control in this.recordRegionButtons
             control.Enabled := this.recordScreen.Value
         this.recordStart.Enabled := this.recordScreen.Value || this.recordMic.Value || this.recordSystem.Value
+        this.SetButton(this.recordStart,"Comenzar grabación",this.recordStart.Enabled ? "FF0033" : "272727")
         this.recordHint.Text := this.recordSystem.Value || this.recordMic.Value ? "Elige la misma salida que usas en la reunión. Tu micrófono se grabará aunque esté silenciado en la llamada. Al terminar podrás transcribir el audio." : "Se guardará video sin sonido. Activa el sonido del equipo o tu micrófono si quieres obtener una transcripción."
     }
 

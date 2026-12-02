@@ -60,6 +60,7 @@
         this.updateStatus.Text := this.updateMessage
         this.updateCheckBtn.Enabled := !IsObject(this.updateJob) && !this.updateDevelopment
         this.updateApplyBtn.Enabled := this.updateReady != "" && !IsObject(this.updateJob) && !this.updateDevelopment
+        this.SetButton(this.updateApplyBtn,"Instalar y reiniciar",this.updateApplyBtn.Enabled ? "FF0033" : "272727")
     }
 
     CheckUpdates(manual := false) {

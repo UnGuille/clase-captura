@@ -87,6 +87,7 @@ SmokeRun() {
     app.job := 0
     SetTimer(app.poller,400)
     app.OpenUpdates(),app.updateWindow.Hide()
+    SmokeAssert(!app.ApplyUpdate(),"No instalar sin una actualización descargada.")
     app.Plegar(),app.ShowMain(true),app.ShowSessions(),SmokeWait(app)
     ; Imágenes sólo de ventanas propias y con los datos ficticios anteriores.
     for pair in [[app.main,"panel"],[app.sessionsWindow,"historial"],[app.recordingWindow,"grabacion"],[app.updateWindow,"actualizaciones"]] {
