@@ -1,7 +1,7 @@
 ﻿[CmdletBinding()]
 param([string]$Destino)
 $ErrorActionPreference='Stop'
-if (-not $Destino) { $Destino=Join-Path $PSScriptRoot ('artifacts\actualizaciones-'+[guid]::NewGuid().ToString('N')) }
+if (-not $Destino) { $Destino=Join-Path ([IO.Path]::GetTempPath()) ('captura-actualizaciones-'+[guid]::NewGuid().ToString('N')) }
 . (Join-Path (Split-Path -Parent $PSScriptRoot) 'Actualizar.ps1') -Action Functions
 if (Test-Path -LiteralPath $Destino) { throw 'El destino de pruebas ya existe. Elige una carpeta nueva.' }
 [void][IO.Directory]::CreateDirectory($Destino)
@@ -48,6 +48,9 @@ Assert-UpdateTest $true 'Identificación de instalación válida'
 Assert-UpdateReject { Assert-CapturaFolder $app } 'Conservar la copia de desarrollo con Git'
 # Quitar sólo la carpeta vacía creada por esta prueba; nunca una .git real.
 [IO.Directory]::Delete((Join-Path $app '.git'))
+[void][IO.Directory]::CreateDirectory((Join-Path $Destino '.git'))
+Assert-UpdateReject { Assert-CapturaFolder $app } 'Conservar también los proyectos dentro de un repositorio padre'
+[IO.Directory]::Delete((Join-Path $Destino '.git'))
 $installerFile=Join-Path $Destino 'Captura-0.2.0-Setup-x64.exe'
 [IO.File]::WriteAllText($installerFile,'MZ-fixture-no-ejecutable')
 $pendingPath=Join-Path $Destino 'pendiente.json'

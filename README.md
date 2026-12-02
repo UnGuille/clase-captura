@@ -9,7 +9,7 @@ Aplicación de escritorio para Windows, pensada para reuniones de requisitos, en
 [![Licencia MIT](https://img.shields.io/badge/licencia-MIT-blue.svg)](LICENSE)
 ![Windows 10/11 x64](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D4)
 
-**[Descargar e instalar](https://github.com/UnGuille/clase-captura/releases/latest)** · [Guía de uso](docs/USO.md) · [Arquitectura](docs/ARQUITECTURA.md) · [Pruebas](PRUEBAS.md)
+**[Descargar instalador para Windows](https://github.com/UnGuille/clase-captura/releases/latest/download/Captura-Setup-x64.exe)** · [Todas las descargas](https://github.com/UnGuille/clase-captura/releases/latest) · [Guía de uso](docs/USO.md) · [Arquitectura](docs/ARQUITECTURA.md) · [Pruebas](PRUEBAS.md)
 
 ![Panel compacto de Captura](docs/images/panel.png)
 
@@ -17,10 +17,10 @@ Ventana real de la aplicación con datos ficticios, capturada en la prueba autom
 
 ## Instalar
 
-1. Descarga **Captura-0.1.0-Setup-x64.exe** desde [Releases](https://github.com/UnGuille/clase-captura/releases/latest) y ejecútalo. Se instala para tu usuario, con acceso directo en Inicio.
+1. Descarga [**Captura-Setup-x64.exe**](https://github.com/UnGuille/clase-captura/releases/latest/download/Captura-Setup-x64.exe) y ejecútalo. Se instala para tu usuario, con acceso directo en Inicio. No necesitas cuenta de GitHub.
 2. Abre **Captura**. Pulsa el pequeño micrófono del borde para desplegar el panel.
 3. En el primer uso pulsa **Preparar**: obtiene lo necesario para grabar y transcribir. No necesitas instalar AutoHotkey ni Python manualmente.
-4. Graba o suelta un archivo en el panel y pulsa **Transcribir**.
+4. Pulsa **Grabar**, elige pantalla y fuentes de audio, o suelta un archivo en el panel. Al terminar, pulsa **Transcribir**.
 
 La preparación inicial requiere internet, espacio en disco y puede descargar cientos de MB o varios GB según el modelo. Después, el reconocimiento se ejecuta localmente. Las notas con Ollama son opcionales y se preparan por separado.
 
@@ -30,13 +30,15 @@ La preparación inicial requiere internet, espacio en disco y puede descargar ci
 
 ## Qué puedes hacer
 
-- **Capturar audio:** micrófono, sonido del equipo o ambos. La captura de pantalla es opcional.
+- **Grabar una reunión:** pantalla completa o región, sonido de la reunión y micrófono seleccionables por separado. Con pantalla se guarda MP4; sin ella, M4A.
+- **Teams, Google Meet y Zoom:** se captura lo que suena en la salida elegida, incluidos auriculares. Usa el mismo dispositivo que en la reunión; no requiere conectarse a sus cuentas.
 - **Importar medios:** MP4, MKV, MOV, WebM, MP3, WAV, M4A, FLAC y otros formatos leídos por FFmpeg. Arrastra uno o varios archivos; sólo se extrae su audio.
 - **Transcribir localmente:** faster-whisper, idioma automático, vocabulario contextual, CPU y reintento automático si NVIDIA falla.
 - **Revisar y exportar:** editar frases, escuchar fragmentos y guardar TXT, SRT, JSON, Markdown o Word. Los tiempos son aproximados.
 - **Gestionar el historial:** buscar todas tus sesiones, renombrarlas y abrirlas desde un mismo lugar.
 - **Eliminar por separado:** sólo el texto y notas, sólo el audio propio, o la sesión completa. Papelera de Captura con restauración; los originales importados desde otras carpetas se conservan.
 - **Crear notas con IA local:** sugerencias de corrección comparables antes de aceptar y resúmenes de requisitos, decisiones y pendientes con Ollama.
+- **Actualizar automáticamente:** las versiones instaladas buscan una edición estable una vez al día y la aplican al quedar plegadas, sin tareas ni ediciones pendientes. Puedes desactivarlo o buscar manualmente en Ajustes → Más → Actualizaciones.
 
 El micrófono se puede arrastrar y plegar sin interrumpir tareas. El panel, el editor y los ajustes se redimensionan desde sus bordes. **Ctrl + Alt + F9** graba/detiene; **F10** con los mismos modificadores pliega; **F11** recupera el panel en el centro.
 
@@ -49,6 +51,16 @@ El audio y el texto se procesan en tu equipo; no hay claves de API. Los modelos 
 Los elementos de la papelera siguen ocupando espacio y pueden restaurarse. Captura no borra originales externos ni copias que hayas exportado fuera del proyecto. No cifra los archivos guardados. [Detalles de privacidad y eliminación](SECURITY.md).
 
 El resultado depende del audio, el idioma y el modelo: revísalo antes de usarlo como acta. No incluye transcripción en vivo ni identificación automática de hablantes. Los micrófonos y la captura de Windows dependen de sus permisos y drivers. [Casos probados y límites](PRUEBAS.md).
+
+## Compartir y actualizar
+
+Comparte el [enlace fijo al instalador](https://github.com/UnGuille/clase-captura/releases/latest/download/Captura-Setup-x64.exe): siempre descarga la última versión publicada. También puedes compartir la página de [Releases](https://github.com/UnGuille/clase-captura/releases/latest), que incluye ZIP, instaladores numerados y SHA-256.
+
+**Desde 0.1.x:** instala una vez la versión 0.2.0 o posterior para recibir el actualizador; las versiones antiguas no pueden añadirlo por sí solas. Después, la app descarga actualizaciones verificadas y se reinicia al estar libre y plegada. Las preferencias, sesiones y modelos se conservan.
+
+Las copias administradas con Git conservan el control del desarrollador y no se sobrescriben automáticamente. El ZIP sin `.git` también puede actualizarse mediante el instalador sobre esa misma carpeta; para una instalación normal se recomienda el EXE.
+
+Una IA con acceso a tu computadora y herramientas de instalación puede ayudarte a descargarlo e instalarlo. Un chat sin esas herramientas sólo puede darte instrucciones. [Guía breve para instalar con ayuda de una IA](docs/INSTALAR.md).
 
 ## Desarrollo
 

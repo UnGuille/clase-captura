@@ -31,6 +31,8 @@ flowchart LR
 
 - `ClaseCaptura.ahk`: ventanas, atajos, estado y coordinación del motor.
 - `Sesiones.ahk`: búsqueda y gestión visual del historial, con el tema de la aplicación.
+- `Grabacion.ahk`: pantalla/región, dispositivos y selección independiente de sonido y micrófono.
+- `Actualizaciones.ahk` / `Actualizar.ps1`: comprobación diaria, descarga verificada y actualización después del cierre seguro de la interfaz.
 - `motor.py`: captura, transcripción, edición, exportación y Ollama.
 - `historial.py`: descubrimiento, migración de recientes, renombrado, papelera y restauración.
 - `preparar.py` / `Instalar.ps1`: diagnóstico e instalación de dependencias.
@@ -44,6 +46,8 @@ Cada sesión contiene `proyecto.json` y `proyecto.ini`. Los nombres visibles cam
 
 Las mutaciones del historial se bloquean durante una grabación o trabajo del motor. Se comprueban las rutas antes de mover archivos y se rechazan enlaces que redirigen los elementos administrados. Una restauración con conflicto crea otra sesión, sin sobrescribir la existente.
 
+El actualizador sólo acepta releases estables y nombres/URLs esperados del mismo repositorio. Contrasta los digests de la API de GitHub, SHA256SUMS y los bytes descargados, repitiendo el hash antes de instalar. Un mutex por carpeta evita instalaciones simultáneas. No fuerza el cierre del proceso padre: la interfaz sólo lo inicia con tareas y ediciones terminadas, y el instalador se ejecuta después de su salida. Los checkouts de Git se excluyen; sesiones, modelos y entorno Python se conservan.
+
 La interfaz renueva un latido; el motor puede cancelar y guardar parciales si deja de recibirlo. La sustitución de archivos reintenta bloqueos breves de Windows. No equivale a una transacción de disco frente a un apagón: conserva el audio fuente y revisa los archivos parciales tras una interrupción.
 
 ## Pruebas y límites
@@ -51,3 +55,5 @@ La interfaz renueva un latido; el motor puede cancelar y guardar parciales si de
 Las pruebas unitarias cubren persistencia, fallos de acceso, revisión IA, exportación, filtrado y operaciones independientes del historial. CI compila el instalador e instala en un directorio temporal del runner, descarga el runtime verificado, prepara Python y un modelo pequeño, transcribe voz sintética y ejecuta recorridos de ventanas en ese escritorio desechable.
 
 Windows Server de CI no demuestra compatibilidad con todos los micrófonos, drivers, políticas corporativas ni hardware de Windows 10/11. Las pruebas reales de WASAPI y grabación se documentan aparte en [PRUEBAS.md](../PRUEBAS.md). No hay transcripción en vivo ni diarización.
+
+La prueba de pantalla 0.2 usa una ventana propia con un contador cambiante y captura real con gdigrab. Sustituye únicamente AudioTrack por dos fuentes sintéticas para comprobar la mezcla y transcripción sin depender de hardware del runner. La actualización real descarga la release estable existente, espera a un proceso padre de prueba y comprueba versión y conservación de archivos; no instala en la PC del desarrollador.

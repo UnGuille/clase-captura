@@ -832,8 +832,8 @@ class ClaseCaptura {
             hint := "Video guardado sin audio. Para transcribir una reunión, activa su sonido o el micrófono al grabar."
             action := "folder",label := "Ver archivos de la grabación"
         }
-        if this.updateReady != "" && !working && !preparing
-            footer := "Actualización lista · pliega para instalar"
+        if this.updateReady != "" && !this.updateDevelopment && !working && !preparing
+            footer := this.cfg["auto_update"] = "1" ? "Actualización lista · pliega para instalar" : "Actualización disponible en Ajustes"
         if this.source != "" && !working && (!preparing || this.setupJob.mode = "notes") && !this.homeError {
             name := this.project != "" ? IniRead(this.project "\proyecto.ini","estado","title","") : ""
             if name = ""

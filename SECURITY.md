@@ -2,6 +2,10 @@
 
 Captura procesa audio y texto en el equipo. Internet es necesario para obtener componentes y modelos; las funciones de Ollama sólo se comunican con `127.0.0.1:11434`. No hay una API de pago ni claves que configurar.
 
+Desde 0.2.0, el actualizador consulta una vez al día las versiones estables de este repositorio en GitHub. Puedes desactivarlo en Ajustes → Más → Actualizaciones para seguir usando la app sin esas consultas. No envía audio, transcripciones ni claves.
+
+Antes de ejecutar una actualización se comprueban su URL dentro de este repositorio, el digest del archivo publicado por GitHub, el archivo SHA256SUMS y el contenido descargado. El hash se vuelve a comprobar al instalar. Se esperan el cierre de Captura y la ausencia de tareas, cola o ediciones pendientes; no se terminan procesos a la fuerza. Sólo se sustituyen los archivos de la aplicación. Las copias con `.git` se conservan para evitar sobrescribir trabajo de desarrollo.
+
 Las grabaciones y transcripciones no están cifradas por Captura. Se guardan en la carpeta que elijas, que podría estar sincronizada por OneDrive u otro proveedor. El historial almacena rutas locales. Los registros pueden incluir rutas, nombres de archivos o errores: revísalos antes de compartirlos.
 
 Eliminar desde el historial mueve archivos a **Papelera de Captura**, en `.papelera-captura` dentro de la carpeta de sesiones. Se pueden restaurar y siguen ocupando espacio. Esto no es borrado permanente ni la Papelera de Windows. Los originales importados desde otras carpetas no se eliminan; las copias o exportaciones que hayas hecho fuera de la sesión tampoco. El contenido de la papelera puede inspeccionarse desde «Ver archivos»; su eliminación definitiva queda bajo control del usuario en el Explorador.

@@ -1,14 +1,15 @@
-Captura reúne grabación, transcripción local e historial en un micrófono flotante para Windows.
+Captura 0.2.0 añade actualizaciones automáticas y un selector de grabación para reuniones.
 
-**Para instalar:** descarga `Captura-0.1.0-Setup-x64.exe`, ejecútalo y abre Captura desde Inicio. No requiere instalar AutoHotkey o Python manualmente. En el primer uso pulsa **Preparar** para obtener componentes y voz; requiere internet. Después la transcripción funciona localmente.
+**[Descargar el instalador de Windows](https://github.com/UnGuille/clase-captura/releases/latest/download/Captura-Setup-x64.exe)**. Instala y abre Captura desde Inicio; en el primer uso pulsa **Preparar**. No necesitas cuenta de GitHub ni instalar Python o AutoHotkey manualmente. La preparación inicial requiere internet.
 
-También hay un ZIP: extráelo completo en una carpeta donde puedas escribir y abre `Iniciar.cmd`.
+- **Grabar:** elige pantalla o región, sonido de la reunión y micrófono de forma independiente. Usa la misma salida que en Teams, Google Meet o Zoom. Sin pantalla guarda M4A; con pantalla, MP4. Al terminar puedes transcribir el audio.
+- **Actualizar:** desde esta versión se buscan versiones estables una vez al día. Se verifican origen y SHA-256 y se instalan al estar la app plegada y libre, sin tareas, cola o ediciones pendientes. Puedes desactivarlo o comprobar manualmente desde Ajustes → Más → Actualizaciones.
+- **Desde 0.1.x:** instala esta versión una vez para recibir el actualizador; las versiones anteriores no pueden añadirlo automáticamente.
+- Tus sesiones, modelos, preferencias y entorno se conservan. Los checkouts con Git se administran desde Git y no se sobrescriben.
+- El historial conserva la eliminación independiente de transcripción, audio o sesión, con restauración.
 
-- Windows 10/11, Intel/AMD de 64 bits. Los componentes y modelos se descargan por usuario.
-- Historial con búsqueda y nombres editables.
-- Eliminación independiente del texto, audio o sesión, con restauración desde Papelera de Captura.
-- Archivos originales externos conservados. La papelera ocupa espacio hasta que decidas vaciarla desde el Explorador.
-- TXT, SRT, JSON, Markdown y Word; revisión y resúmenes opcionales con Ollama.
-- Instalador sin firma comercial; se incluyen SHA-256. No cambies la seguridad de Windows para ejecutar archivos bloqueados.
+Se mantienen el instalador numerado, el ZIP portable y SHA256SUMS. El alias Captura-Setup-x64.exe permite compartir un enlace fijo a la última edición. El instalador no tiene firma comercial; no desactives las protecciones de Windows para usar archivos bloqueados.
 
-Las pruebas automáticas y de instalación están en Actions. El rendimiento y la precisión dependen del equipo y del audio; revisa el texto antes de usarlo como acta definitiva. Para actualizar, cierra la instancia anterior y ejecuta el instalador. Tus sesiones, modelos y preferencias se conservan.
+Validación: 33 regresiones Python, 19 comprobaciones del actualizador, instalación limpia, transcripción de voz sintética, captura real de una ventana propia con dos audios sintéticos, guardas de tareas/edición y actualización real con conservación de datos en un runner desechable. No se probaron llamadas reales en esas plataformas ni todas las combinaciones de hardware.
+
+[Guía de instalación y ayuda con IA](https://github.com/UnGuille/clase-captura/blob/main/docs/INSTALAR.md).

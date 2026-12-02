@@ -1,7 +1,17 @@
 ﻿; Métodos de ClaseCaptura: actualización en segundo plano, sólo con la app libre.
     InitUpdates() {
         this.updateJob := 0,this.updateWindow := 0,this.updateReady := "",this.updateApplying := false
-        this.updateDevelopment := FileExist(A_ScriptDir "\.git") != ""
+        this.updateDevelopment := false,probe := A_ScriptDir
+        Loop {
+            if FileExist(probe "\.git") {
+                this.updateDevelopment := true
+                break
+            }
+            SplitPath(probe,,&parent)
+            if parent = "" || parent = probe
+                break
+            probe := parent
+        }
         this.updateMessage := "Las actualizaciones se buscan automáticamente una vez al día."
         this.appVersion := Trim(FileRead(A_ScriptDir "\VERSION","UTF-8"))
         this.updateTimer := ObjBindMethod(this,"CheckUpdates")
@@ -13,7 +23,7 @@
         last := IniRead(this.config,"actualizaciones","ultima_carpeta","")
         if last != "" {
             state := IniRead(last "\estado.ini","estado","state","")
-            if state = "ready" && FileExist(last "\pendiente.json")
+            if state = "ready" && FileExist(last "\pendiente.json") && IniRead(last "\estado.ini","estado","target","") = A_ScriptDir
                 this.updateReady := last
             if state = "installed" || state = "error"
                 this.updateMessage := IniRead(last "\estado.ini","estado","message",this.updateMessage)

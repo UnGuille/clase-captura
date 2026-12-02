@@ -32,7 +32,11 @@ function Test-CapturaChecksums([string]$Text,[string]$Name,[string]$Expected) {
 function Assert-CapturaFolder([string]$Folder) {
     $resolved=[IO.Path]::GetFullPath($Folder).TrimEnd('\')
     if (-not (Test-Path -LiteralPath (Join-Path $resolved 'ClaseCaptura.ahk') -PathType Leaf) -or -not (Test-Path -LiteralPath (Join-Path $resolved 'VERSION') -PathType Leaf)) { throw 'No se reconoció la carpeta de instalación de Captura.' }
-    if (Test-Path -LiteralPath (Join-Path $resolved '.git')) { throw 'Esta copia se administra con Git. Usa el instalador para recibir actualizaciones automáticas.' }
+    $probe=[IO.DirectoryInfo]::new($resolved)
+    while ($probe) {
+        if (Test-Path -LiteralPath (Join-Path $probe.FullName '.git')) { throw 'Esta copia se administra con Git. Usa el instalador para recibir actualizaciones automáticas.' }
+        $probe=$probe.Parent
+    }
     return $resolved
 }
 function Get-CapturaPending([string]$Path,[string]$Folder) {
@@ -49,7 +53,7 @@ function Get-CapturaPending([string]$Path,[string]$Folder) {
     return $pending
 }
 function Publish-CapturaUpdate([string]$State,[string]$Message,[string]$Version='') {
-    $text="[estado]`r`nstate=$State`r`nmessage="+($Message -replace '[\r\n]+',' ')+"`r`nversion=$Version`r`n"
+    $text="[estado]`r`nstate=$State`r`nmessage="+($Message -replace '[\r\n]+',' ')+"`r`nversion=$Version`r`ntarget=$AppDir`r`n"
     $path=Join-Path $EstadoDir 'estado.ini'
     $temp=$path+'.tmp'
     for ($attempt=0;$attempt -lt 25;$attempt++) {
@@ -110,7 +114,8 @@ try {
         $hasher=[Security.Cryptography.SHA256]::Create()
         try { $identity=([BitConverter]::ToString($hasher.ComputeHash([Text.Encoding]::UTF8.GetBytes($AppDir.ToLowerInvariant())))).Replace('-','') } finally { $hasher.Dispose() }
         $updateMutex=[Threading.Mutex]::new($false,('Local\Captura.Update.'+$identity))
-        $ownsMutex=$updateMutex.WaitOne(0)
+        try { $ownsMutex=$updateMutex.WaitOne(0) }
+        catch [Threading.AbandonedMutexException] { $ownsMutex=$true }
         if (-not $ownsMutex) { throw 'Otra actualización está en curso.' }
         Publish-CapturaUpdate 'waiting' 'Esperando a que Captura termine de cerrarse…' $pending.version
         if ($ParentId -gt 0) {

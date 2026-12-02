@@ -81,9 +81,11 @@ SmokeRun() {
     SmokeAssert(!app.CanUpdateNow(),"No actualizar durante una edición pendiente.")
     app.dirty := false,app.settingsDirty := true
     SmokeAssert(!app.CanUpdateNow(),"No actualizar con ajustes sin guardar.")
+    SetTimer(app.poller,0)
     app.settingsDirty := false,app.job := {action:"capture"}
     SmokeAssert(!app.CanUpdateNow(),"No actualizar durante una grabación.")
     app.job := 0
+    SetTimer(app.poller,400)
     app.OpenUpdates(),app.updateWindow.Hide()
     app.Plegar(),app.ShowMain(true),app.ShowSessions(),SmokeWait(app)
     ; Imágenes sólo de ventanas propias y con los datos ficticios anteriores.
