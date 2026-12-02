@@ -111,6 +111,8 @@
                 IniWrite(this.source,this.config,"sesion","source")
             }
             this.UpdateSourceLabel()
+            if task.action = "rename"
+                this.historySearch.Value := ""
             this.FilterHistory()
         } else
             this.lastJobDir := task.dir,this.lastMessage := message
@@ -214,6 +216,14 @@
         audio := g.AddRadio("x20 y154 w420 h30","Sólo el audio y las grabaciones de la sesión")
         all := g.AddRadio("x20 y194 w420 h30","La sesión completa")
         audio.Enabled := item.audio
+        text.Enabled := item.state = "Texto listo"
+        if !text.Enabled {
+            text.Value := 0
+            if item.audio
+                audio.Value := 1
+            else
+                all.Value := 1
+        }
         g.AddText("x20 y240 w420 h76 cAAAAAA","Se enviará a la Papelera de Captura y podrás restaurarlo. Los archivos originales que importaste desde otra carpeta se conservan. Los archivos de la papelera siguen ocupando espacio.")
         this.Button(g,"Enviar a la papelera","",20,330,250,38,(*) => this.ConfirmHistoryDelete(item,text.Value ? "trash_text" : audio.Value ? "trash_audio" : "trash"),"FF0033")
         this.Button(g,"Cancelar","",284,330,156,38,(*) => this.CloseHistoryDelete())
