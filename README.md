@@ -18,7 +18,7 @@ El instalador busca Python 3.12 en su ruta habitual del usuario. Si está en otr
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Instalar.ps1 -Python "C:\ruta\python.exe"
 ```
 
-Esto crea un entorno `.venv` junto al programa e instala sus dependencias. No graba, no escucha el micrófono y no descarga modelos de voz. El ejecutable FFmpeg está incluido en la dependencia imageio-ffmpeg; opcionalmente puedes proporcionar tu propia compilación con gdigrab/libx264 en `herramientas\ffmpeg.exe`.
+Esto crea un entorno `.venv` junto al programa, instala sus dependencias y comprueba que pueden cargarse. No graba, no escucha el micrófono y no descarga modelos de voz. El ejecutable FFmpeg está incluido en la dependencia imageio-ffmpeg; opcionalmente puedes proporcionar tu propia compilación con gdigrab/libx264 en `herramientas\ffmpeg.exe`.
 
 1. Abre **ClaseCaptura.ahk** con AutoHotkey v2.
 2. En **Ajustes**, elige el modelo y pulsa **Descargar**. La aplicación pide confirmación antes de acceder a Hugging Face. Los modelos grandes pueden ocupar varios GB.
@@ -52,7 +52,7 @@ En el panel grande aparece un indicador de nivel combinado de audio. Si permanec
 | Ctrl + Alt + F10 | Plegar o expandir |
 | Ctrl + Alt + F11 | Mostrar el panel centrado en la pantalla principal |
 
-El menú del icono de bandeja permite recuperar la ventana. Las posiciones se ajustan al área de una pantalla conectada al abrir el panel.
+El menú del icono de bandeja permite recuperar la ventana. El panel principal y el compacto también aparecen en la barra de tareas. Las posiciones se ajustan al área de una pantalla conectada al abrir el panel.
 
 Si vuelves a ejecutar el mismo archivo cuando ya está abierto, se muestra el panel de la instancia existente: no se inicia otra grabación ni se termina el trabajo actual. También puedes elegir **Mostrar Clase Captura** o **Traer al centro de la pantalla** en el icono de bandeja. Si ambos paneles quedaron ocultos, Ctrl + Alt + F10 recupera el principal.
 
@@ -70,9 +70,9 @@ Los controles se recolocan y los botones se redibujan sobre la misma ventana dur
 
 **Abrir archivo** permite elegir una grabación o arrastrarla sobre el panel. No se sube a un servidor. Después pulsa **Transcribir**. Se crea una carpeta de proyecto con fecha e identificador; el archivo importado permanece en su ubicación original y debe conservarse para escucharlo después.
 
-La transcripción usa únicamente modelos ya descargados; no inicia descargas automáticas. El modo inicial intenta NVIDIA y, si falla incluso dentro del proceso nativo, reinicia la transcripción desde el principio en CPU. También puedes forzar CPU o NVIDIA. La interfaz muestra el dispositivo, el tiempo procesado y un progreso aproximado; durante carga del modelo o descargas el porcentaje no está disponible.
+La transcripción usa únicamente modelos ya descargados; no inicia descargas automáticas. Primero prepara la pista de audio con FFmpeg como onda mono float32 a 16 kHz, evitando la incompatibilidad de lectura de faster-whisper 1.2 con PyAV 19. El modo inicial intenta NVIDIA y, si falla incluso dentro del proceso nativo, reinicia la transcripción desde el principio en CPU, reutilizando el audio preparado. También puedes forzar CPU o NVIDIA. La interfaz muestra el dispositivo, el tiempo procesado y un progreso aproximado; durante carga del modelo o descargas el porcentaje no está disponible.
 
-Para NVIDIA, faster-whisper requiere las bibliotecas CUDA 12/cuBLAS y cuDNN 9 compatibles con CTranslate2. Este instalador no cambia drivers ni instala CUDA. Sin esas bibliotecas se usa CPU en modo automático. No se promete una velocidad concreta ni se ha medido el rendimiento en tu PC.
+Para NVIDIA, faster-whisper requiere las bibliotecas CUDA 12/cuBLAS y cuDNN 9 compatibles con CTranslate2. Este instalador no cambia drivers ni instala CUDA. Sin esas bibliotecas se usa CPU en modo automático. En la prueba de esta PC faltó `cublas64_12.dll`; el reintento en CPU completó las transcripciones. No se promete una velocidad concreta para conferencias largas.
 
 Al terminar aparece el editor. Puedes:
 
@@ -117,6 +117,8 @@ Si importaste un archivo externo, mover la carpeta del proyecto no mueve ese arc
 
 Configuración, modelos descargados y estados de trabajo: `%LOCALAPPDATA%\ClaseCaptura`. Cada trabajo tiene un `estado.ini` y, si falla, `error.log`; los subprocesos NVIDIA/CPU dejan sus diagnósticos en sus subcarpetas. Puedes leer el mensaje desplazándote dentro de su campo de texto o elegir **Ver estado completo** en el menú del icono de bandeja.
 
+El audio normalizado para Whisper es temporal y se elimina al terminar o cancelar normalmente el trabajo. Un cierre forzado puede dejar ese parcial; las grabaciones de origen y las pistas de `_captura` se conservan.
+
 Cancelar es cooperativo. Si una biblioteca está bloqueada, después de 20 segundos el panel permite terminar únicamente el motor que inició; sus hijos pertenecen a un Job de Windows para evitar dejar FFmpeg grabando. Si se cierra inesperadamente la interfaz, el motor detecta la falta de latido e intenta finalizar la captura. Ninguna de estas vías sustituye una parada normal. Los archivos parciales se conservan.
 
 ## Límites de esta entrega
@@ -126,7 +128,7 @@ Cancelar es cooperativo. Si una biblioteca está bloqueada, después de 20 segun
 - WASAPI depende del dispositivo/driver, permisos de micrófono y salidas activas. Cambiar dispositivos durante una captura puede interrumpirla. Algunos equipos tienen problemas con entradas de un solo canal o loopback en silencio.
 - La captura usa CPU para codificar pantalla; no se promete sincronía exacta de fotogramas con entradas de audio independientes. Vídeo protegido puede verse negro.
 - La UI permanece operativa durante el procesamiento, pero la cancelación durante carga de modelos o una llamada bloqueada puede tardar.
-- Sólo se revisó el código mediante lectura. Por petición del usuario no se lanzaron la aplicación, pruebas, grabaciones, modelos ni instaladores en su PC.
+- Se ejecutaron pruebas con voz sintética, captura de una región controlada y uso real de la interfaz. Consulta [PRUEBAS.md](PRUEBAS.md) para los resultados, los límites y los comandos de reproducción. No se transcribieron grabaciones personales ni se validó una clase continua de varias horas.
 
 ## Subir el código a GitHub
 
@@ -134,7 +136,7 @@ Desde esta carpeta, para crear un repositorio nuevo:
 
 ```powershell
 git init
-git add -- .gitignore ClaseCaptura.ahk motor.py Instalar.ps1 requirements.txt README.md
+git add -- .gitignore ClaseCaptura.ahk motor.py Instalar.ps1 requirements.txt README.md PRUEBAS.md tests
 git commit -m "Añade grabación y transcripción local de clases"
 git branch -M main
 ```

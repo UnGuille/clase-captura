@@ -17,8 +17,8 @@ import urllib.request
 import uuid
 
 ROOT = Path(__file__).resolve().parent
-DATA = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "ClaseCaptura"
-MODELS = DATA / "modelos"
+DATA = Path(os.environ.get("CLASE_CAPTURA_DATA") or (Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "ClaseCaptura"))
+MODELS = Path(os.environ.get("CLASE_CAPTURA_MODELS") or DATA / "modelos")
 ALLOWED_MODELS = {"tiny", "base", "small", "medium", "large-v3", "large-v3-turbo"}
 HIDDEN = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 
@@ -28,9 +28,25 @@ def atomic_text(path: Path, text: str, encoding="utf-8"):
     temp = path.with_name(path.name + "." + uuid.uuid4().hex + ".tmp")
     try:
         temp.write_text(text, encoding=encoding)
-        os.replace(temp, path)
+        replace_file(temp, path)
     finally:
         temp.unlink(missing_ok=True)
+
+
+def replace_file(source: Path, destination: Path):
+    # IniRead/antivirus pueden mantener abierto el destino sin FILE_SHARE_DELETE.
+    # Reintentar la sustitución conserva el archivo anterior hasta poder cambiarlo.
+    deadline = time.monotonic() + 2
+    delay = .01
+    while True:
+        try:
+            os.replace(source, destination)
+            return
+        except PermissionError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(delay)
+            delay = min(.1, delay * 2)
 
 
 def ini_write(path: Path, values: dict):
@@ -47,6 +63,10 @@ class Cancelled(Exception):
 
 
 class MissingModel(Exception):
+    pass
+
+
+class NoSpeech(Exception):
     pass
 
 
@@ -85,7 +105,13 @@ class Job:
 
     def publish(self, **values):
         self.values.update(values)
-        ini_write(self.directory / "estado.ini", self.values)
+        try:
+            ini_write(self.directory / "estado.ini", self.values)
+        except PermissionError:
+            if self.values.get("state") not in ("recording", "working"):
+                raise
+            # Un visor temporalmente ocupado no debe abortar la grabación.
+            self.values["status_warning"] = "El visor de estado estuvo ocupado; la operación continuó."
 
     def cancelled(self):
         heartbeat = self.directory / "latido"
@@ -185,6 +211,22 @@ def run_ffmpeg(job: Job, arguments: list[str], label: str):
             if process.poll() is None:
                 process.kill()
                 process.wait()
+
+
+def prepare_audio(job: Job, source: Path):
+    """Normalizar una sola vez: float32 mono/16 kHz, independiente de PyAV."""
+    destination = job.directory / ("audio-" + uuid.uuid4().hex + ".f32")
+    job.audio_temp = destination
+    job.publish(message="Leyendo la pista de audio…", progress=-1)
+    try:
+        run_ffmpeg(job, ["-i", str(source), "-map", "0:a:0", "-vn", "-ac", "1", "-ar", "16000",
+                        "-c:a", "pcm_f32le", "-f", "f32le", str(destination)], "Preparar audio")
+    except RuntimeError as exc:
+        raise ValueError("No se pudo leer una pista de audio del archivo. Comprueba que tiene sonido y que terminó de guardarse. "
+                         "Los detalles están en ffmpeg.log del trabajo.") from exc
+    if destination.stat().st_size < 3200 or destination.stat().st_size % 4:
+        raise ValueError("El archivo no contiene audio suficiente para transcribir.")
+    return destination
 
 
 class AudioTrack(threading.Thread):
@@ -357,7 +399,7 @@ def export_project(folder: Path, segments: list[dict]):
     temporary = folder / "clase.nueva.docx"
     try:
         doc.save(temporary)
-        os.replace(temporary, folder / "clase.docx")
+        replace_file(temporary, folder / "clase.docx")
     finally:
         temporary.unlink(missing_ok=True)
 
@@ -367,8 +409,10 @@ def decode(job: Job, device: str):
     os.environ["HF_HUB_OFFLINE"] = "1"
     os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
     from faster_whisper import WhisperModel
+    import numpy as np
     folder = Path(job.args["project"])
-    source = job.args["source"]
+    # Pasar una onda NumPy evita decode_audio/metadata_errors de faster-whisper 1.2.
+    audio = np.memmap(job.args["audio_pcm"], dtype="<f4", mode="r")
     model_name = job.args.get("model", "small")
     if model_name not in ALLOWED_MODELS:
         raise ValueError("Modelo no permitido.")
@@ -376,7 +420,7 @@ def decode(job: Job, device: str):
     model = WhisperModel(str(local_model(model_name)), device=device,
                          compute_type="float16" if device == "cuda" else "int8", local_files_only=True)
     language = job.args.get("language", "es")
-    result, info = model.transcribe(source, language=None if language == "auto" else language,
+    result, info = model.transcribe(audio, language=None if language == "auto" else language,
         beam_size=5, vad_filter=True, condition_on_previous_text=False)
     segments = []
     partial = folder / "transcripcion-parcial.jsonl"
@@ -391,7 +435,7 @@ def decode(job: Job, device: str):
             stream.flush()
             job.publish(message=f"Transcribiendo en {device.upper()} · {timestamp(s.end)}", progress=min(99, int(s.end / max(1, info.duration) * 100)))
     if not segments:
-        raise ValueError("No se detectó voz. Comprueba la fuente de audio y el idioma.")
+        raise NoSpeech("No se detectó voz. Comprueba la fuente de audio, el nivel de grabación y el idioma.")
     atomic_text(job.directory / "decodificado.json", json.dumps(segments, ensure_ascii=False))
     job.publish(state="done", message="Voz procesada", progress=100)
 
@@ -404,11 +448,12 @@ def transcribe(job: Job):
     job.publish(message=f"Comprobando el modelo local «{name}»…")
     local_model(name)
     job.check()
+    audio_pcm = prepare_audio(job, source)
     folder = job.project(create=True)
     if (folder / "transcripcion.json").exists():
         raise ValueError("Este proyecto ya tiene transcripción. Abre el archivo otra vez para crear otro proyecto sin sobrescribir tus ediciones.")
     manifest(folder, source=str(source.resolve()))
-    job.args.update(project=str(folder), source=str(source.resolve()))
+    job.args.update(project=str(folder), source=str(source.resolve()), audio_pcm=str(audio_pcm))
     devices = ["cuda", "cpu"] if job.args.get("device", "auto") == "auto" else [job.args["device"]]
     warning = ""
     for device in devices:
@@ -448,11 +493,13 @@ def transcribe(job: Job):
         status = configparser.ConfigParser(interpolation=None)
         status.read(child_dir / "estado.ini", encoding="utf-16")
         detail = status.get("estado", "message", fallback="El proceso de voz terminó inesperadamente.")
+        if status.get("estado", "code", fallback="") == "no_speech":
+            raise NoSpeech(detail)
         if device == "cuda" and len(devices) > 1:
             warning = "No se pudo usar NVIDIA; se intentó de nuevo en CPU. " + detail
             job.publish(message="NVIDIA no disponible. Reintentando en CPU…", warning=warning)
         else:
-            raise RuntimeError(detail + " Si falta el modelo, descárgalo desde Ajustes.")
+            raise RuntimeError(detail)
 
 
 def ollama_request(path: str, payload=None):
@@ -618,6 +665,9 @@ def main():
         else:
             {"capture": capture, "transcribe": transcribe, "notes": notes, "save": save_edits,
              "preview": preview, "inspect": inspect}[action](job)
+    except NoSpeech as exc:
+        job.publish(state="error", code="no_speech", message=str(exc), progress=0)
+        sys.exit(1)
     except MissingModel as exc:
         atomic_text(job.directory / "error.log", traceback.format_exc())
         job.publish(state="error", code="model_missing", model=job.args.get("model", "small"), message=str(exc), progress=0)
@@ -629,6 +679,15 @@ def main():
         atomic_text(job.directory / "error.log", traceback.format_exc())
         job.publish(state="error", message=str(exc) or type(exc).__name__)
         sys.exit(1)
+    finally:
+        temporary_audio = getattr(job, "audio_temp", None)
+        if temporary_audio is not None:
+            try:
+                temporary_audio.unlink(missing_ok=True)
+            except OSError:
+                # Un cierre forzado o un lector externo pueden dejar un parcial;
+                # no se invalida por ello una transcripción ya exportada.
+                pass
 
 
 if __name__ == "__main__":

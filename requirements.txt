@@ -1,4 +1,6 @@
 faster-whisper>=1.2.0,<2
+# El motor normaliza el audio con FFmpeg y evita la API retirada en PyAV 19.
+av>=19,<20
 soundcard>=0.4.3,<0.5
 numpy>=1.26.4,<2
 soundfile>=0.13,<0.14

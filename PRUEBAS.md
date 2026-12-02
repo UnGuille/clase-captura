@@ -1,0 +1,53 @@
+# Pruebas de grabación y transcripción
+
+Ejecutadas el 1 de diciembre de 2026 en Windows, con Python 3.12.10, faster-whisper 1.2.1, PyAV 19.0.2, SoundCard 0.4.6 y el modelo `small` ya descargado. Se utilizaron voz sintética en español y una tarjeta visual creada para la prueba. Los proyectos y ajustes de prueba estuvieron separados de los proyectos habituales.
+
+## Fallos reproducidos y corregidos
+
+1. **Lectura de archivos:** faster-whisper 1.2.1 llamaba a `av.open(metadata_errors=...)`, argumento retirado en PyAV 19. Se reprodujo con un WAV válido. El motor ahora prepara el audio mediante FFmpeg como onda mono float32 a 16 kHz y la entrega directamente a Whisper. La preparación se hace una sola vez y se reutiliza si hay que reintentar en CPU.
+2. **Grabación interrumpida por estado.ini:** un lector de Windows podía impedir temporalmente sustituir el archivo de estado. Se reprodujo durante una captura de pantalla con voz. La escritura atómica reintenta los bloqueos temporales, y un visor ocupado no aborta una grabación. Una prueba de regresión mantiene un bloqueo real de Windows para comprobar la recuperación.
+3. **Resultado al terminar:** la interfaz vuelve a leer el estado final después de que termine el proceso, evitando informar un resultado anterior si el motor acaba entre dos lecturas.
+4. **Editor inicialmente vacío:** la primera fila podía estar seleccionada sin emitir un nuevo evento de selección. Ahora se carga su frase explícitamente; cargar el texto desde código no se considera una edición del usuario.
+5. **Ventanas y diálogos:** el panel principal y el compacto tienen entrada en la barra de tareas. Los selectores se abren con la ventana del programa como propietaria.
+
+## Resultados
+
+| Prueba | Resultado |
+|---|---|
+| Suite de 6 regresiones: bloqueo real/simulado, estado, cancelación y exportación UTF-8/SRT/Word | Pasó |
+| Archivo WAV de voz sintética → transcripción completa y exportaciones | Pasó; 4 frases reconocidas |
+| Archivo MP3 → transcripción en CPU y exportaciones | Pasó; 4 frases reconocidas |
+| Audio del equipo → M4A → transcripción | Pasó |
+| Micrófono + audio del equipo → M4A → transcripción | Pasó; voz reproducida reconocida en la mezcla |
+| Audio del equipo en silencio → detener/guardar | Pasó |
+| Región de tarjeta de prueba + voz → MP4 → transcripción | Pasó; pistas de vídeo y audio, imagen de la tarjeta y señal de audio verificadas |
+| Interfaz: abrir WAV, transcribir y ver las frases en el editor | Pasó |
+| Interfaz: editar una frase y guardar | Pasó; corrección comprobada en TXT y Word |
+| Interfaz: Grabar → compacto → Detener → expandir → Transcribir el MP4 | Pasó; vídeo de unos 16 segundos |
+| Archivo inválido o vídeo sin pista de audio | Error explicado, sin anunciar una transcripción correcta |
+| Caché de modelos vacía | Aviso de modelo faltante y código `model_missing` |
+| Audio silencioso al transcribir | Aviso de voz no detectada y código `no_speech` |
+| Cancelación durante una transcripción | Finalizó como `cancelled` |
+
+Las transcripciones del material de prueba se completaron aproximadamente en 9–13 segundos, incluyendo preparación/carga/reintento cuando correspondía. Esto no es un benchmark de conferencias largas ni una garantía de rendimiento.
+
+## NVIDIA y límites de la comprobación
+
+La GPU fue detectada, pero no se pudo cargar `cublas64_12.dll`. El reintento real en CPU funcionó y produjo las transcripciones verificadas. No se instalaron drivers ni bibliotecas CUDA, ni se modificaron controles de seguridad de Windows. No se certifica aceleración NVIDIA en esta configuración.
+
+No se grabaron otras ventanas para estas pruebas ni se transcribieron clases personales. Se probó la apertura y mezcla de la entrada de micrófono, pero la voz de referencia procedía de la salida del equipo; no se calibró la inteligibilidad de una persona hablando al micrófono. No se realizó una sesión continua de varias horas ni se validaron todos los modelos/controladores de audio. Los apuntes opcionales de Ollama no forman parte de esta comprobación.
+
+## Repetir las pruebas
+
+Desde la carpeta del programa, con las dependencias instaladas:
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s .\tests -p test_motor.py -v
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\CrearVoz.ps1
+.\.venv\Scripts\python.exe .\tests\integracion.py transcribe --work .\tests\artifacts\wav --voice .\tests\artifacts\voz.wav --models "$env:LOCALAPPDATA\ClaseCaptura\modelos"
+.\.venv\Scripts\python.exe .\tests\integracion.py negative --work .\tests\artifacts\errores --voice .\tests\artifacts\voz.wav --models "$env:LOCALAPPDATA\ClaseCaptura\modelos"
+```
+
+`CrearVoz.ps1` utiliza una voz de Windows ya instalada y no sobrescribe un archivo existente. No descarga modelos. Para comprobar audio del equipo utiliza el caso `audio`, que reproduce la voz y captura unos ocho segundos. El caso `both` abre también el micrófono. El caso `screen` exige `--capture-rect x,y,ancho,alto`: úsalo sólo con una tarjeta de prueba visible cubriendo esa región. Los casos de captura deben ejecutarse uno por uno y sus resultados no deben publicarse en Git.
+
+Para aislar la interfaz se puede establecer `CLASE_CAPTURA_DATA` a una carpeta de pruebas antes de iniciarla. `CLASE_CAPTURA_MODELS` permite reutilizar una caché de modelos existente sin modificar la ubicación de los proyectos normales. Son opciones para desarrollo; el uso normal no las necesita.

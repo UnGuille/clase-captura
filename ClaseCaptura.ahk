@@ -115,6 +115,8 @@ LiberarInstanciaCaptura(*) {
 class ClaseCaptura {
     __New() {
         this.data := EnvGet("LOCALAPPDATA") "\ClaseCaptura"
+        if EnvGet("CLASE_CAPTURA_DATA") != ""
+            this.data := EnvGet("CLASE_CAPTURA_DATA")
         DirCreate(this.data)
         this.config := this.data "\ajustes.ini"
         this.python := A_ScriptDir "\.venv\Scripts\python.exe"
@@ -162,7 +164,7 @@ class ClaseCaptura {
     }
 
     Build() {
-        g := Gui("-Caption +Border +Resize +AlwaysOnTop +ToolWindow", "Clase Captura")
+        g := Gui("-Caption +Border +Resize +AlwaysOnTop +E0x40000", "Clase Captura")
         this.main := g
         this.Dark(g)
         title := g.AddText("x20 y17 w288 h28 +0x100 BackgroundTrans", "CLASE CAPTURA")
@@ -193,7 +195,7 @@ class ClaseCaptura {
         x := IniRead(this.config, "ventana", "x", right - 500)
         y := IniRead(this.config, "ventana", "y", bottom - 500)
         this.RegisterWindow(g, "main", 360, 380, 460, 460)
-        small := Gui("-Caption +Border +Resize +AlwaysOnTop +ToolWindow", "Clase Captura · compacto")
+        small := Gui("-Caption +Border +Resize +AlwaysOnTop +E0x40000", "Clase Captura · compacto")
         this.bubble := small
         this.Dark(small)
         this.bubbleTitle := small.AddText("x8 y9 w124 h20 Center +0x100", "CAPTURA")
@@ -550,8 +552,10 @@ class ClaseCaptura {
     Importar(path := "") {
         if this.Busy() || !this.CanLeaveReview()
             return
-        if path = ""
+        if path = "" {
+            this.main.Opt("+OwnDialogs")
             path := FileSelect(1, , "Abrir grabación", "Audio y vídeo (*.mp3; *.mp4; *.m4a; *.wav; *.mkv; *.webm; *.flac; *.ogg; *.wma; *.mov)")
+        }
         if path = "" || !FileExist(path) || InStr(FileExist(path), "D")
             return
         this.CloseReview()
@@ -564,6 +568,7 @@ class ClaseCaptura {
     OpenProject() {
         if this.Busy() || !this.CanLeaveReview()
             return
+        this.main.Opt("+OwnDialogs")
         folder := DirSelect(, 0, "Selecciona la carpeta de un proyecto")
         if folder = ""
             return
@@ -719,6 +724,14 @@ class ClaseCaptura {
             job.cancelled := 0
         }
         if !ProcessExist(job.pid) {
+            ; El motor puede terminar entre la lectura anterior y ProcessExist.
+            status := IniRead(path, "estado", "state", status)
+            message := IniRead(path, "estado", "message", message)
+            progress := IniRead(path, "estado", "progress", progress)
+            this.progress.Value := Max(0, Min(100, Number(progress)))
+            project := IniRead(path, "estado", "project", "")
+            if project != ""
+                this.project := project
             this.job := 0
             if IsObject(this.review)
                 this.editor.Enabled := true, this.lv.Enabled := true
@@ -999,8 +1012,10 @@ class ClaseCaptura {
         this.RegisterWindow(g, "review", 600, 460, 820, 550)
         this.main.GetPos(&x, &y)
         this.Place(g, x, y, this.sizes["review"].w, this.sizes["review"].h)
-        if this.rows.Length
+        if this.rows.Length {
             this.lv.Modify(1, "Select Focus")
+            this.SelectRow(1, true)
+        }
     }
 
     ResizeReview(minMax, width, height) {
@@ -1026,12 +1041,15 @@ class ClaseCaptura {
     }
 
     FocusEditor(row) {
-        if row > 0
+        if row > 0 {
+            if this.selected != row
+                this.SelectRow(row, true)
             this.editor.Focus()
+        }
     }
 
     MarkDirty() {
-        if !this.loading {
+        if !this.loading && this.selected > 0 && this.editor.Value != this.rows[this.selected][3] {
             this.dirty := true
             this.review.Title := "Transcripción · cambios sin guardar"
         }

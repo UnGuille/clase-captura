@@ -19,5 +19,9 @@ if (-not (Test-Path -LiteralPath $venv)) {
 if ($LASTEXITCODE -ne 0) { throw 'No se pudo actualizar pip.' }
 & $venv -m pip install -r (Join-Path $PSScriptRoot 'requirements.txt')
 if ($LASTEXITCODE -ne 0) { throw 'No se completó la instalación. Revisa tu conexión y los mensajes de pip.' }
+& $venv -m pip check
+if ($LASTEXITCODE -ne 0) { throw 'Hay dependencias incompatibles en el entorno. Revisa los mensajes anteriores.' }
+& $venv -c "import av, imageio_ffmpeg, numpy, soundcard, soundfile, docx, faster_whisper; print('Motor disponible. FFmpeg: ' + imageio_ffmpeg.get_ffmpeg_exe())"
+if ($LASTEXITCODE -ne 0) { throw 'Una dependencia no pudo cargarse. Revisa el error anterior; no se iniciaron capturas.' }
 Write-Output 'Dependencias instaladas. Abre ClaseCaptura.ahk y descarga el modelo de voz desde Ajustes.'
 Write-Output 'No se iniciaron grabaciones ni se descargaron modelos de voz. NVIDIA requiere CUDA 12 y cuDNN 9 compatibles; CPU funciona sin ellos.'
