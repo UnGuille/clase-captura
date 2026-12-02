@@ -141,6 +141,12 @@ try {
 } catch {
     $_ | Out-String | Set-Content -LiteralPath (Join-Path $EstadoDir 'error.log') -Encoding UTF8
     Publish-CapturaUpdate 'error' ('No se pudo actualizar. '+$_.Exception.Message)
+    if ($Action -eq 'Apply' -and -not $NoReiniciar -and -not $restart -and $ParentId -gt 0) {
+        try {
+            $parent=Get-Process -Id $ParentId -ErrorAction SilentlyContinue
+            $restart=(-not $parent -or $parent.WaitForExit(10000))
+        } catch { $restart=$false }
+    }
     exit 1
 } finally {
     if ($ownsMutex) { $updateMutex.ReleaseMutex() }

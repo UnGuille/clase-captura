@@ -739,6 +739,10 @@ class ClaseCaptura {
     }
 
     Busy() {
+        if this.updateApplying {
+            this.Tell("La actualización está iniciándose. Captura volverá a abrirse al terminar.")
+            return true
+        }
         if IsObject(this.historyTask) && this.historyTask.action != "list" {
             this.Tell("Espera a que termine el cambio en el historial.")
             return true

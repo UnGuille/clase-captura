@@ -118,20 +118,24 @@
     }
 
     ApplyUpdate(manual := false) {
+        Critical()
         if this.updateReady = "" || !this.CanUpdateNow() {
+            Critical("Off")
             if manual
                 this.updateMessage := "Guarda las ediciones y termina las tareas y la cola antes de instalar.",this.UpdateUpdateWindow()
             return false
         }
+        this.updateApplying := true
+        Critical("Off")
         try {
             dir := this.updateReady
             parentId := DllCall("GetCurrentProcessId","uint")
             command := '"' A_WinDir '\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "' A_ScriptDir '\Actualizar.ps1" -Action Apply -AppDir "' A_ScriptDir '" -EstadoDir "' dir '" -PendingFile "' dir '\pendiente.json" -ParentId ' parentId
             Run(command,A_ScriptDir,"Hide")
-            this.updateApplying := true
             ExitApp()
         } catch as err {
-            this.updateApplying := false,this.updateMessage := "No se pudo iniciar la instalación. " err.Message
+            this.updateApplying := false,this.updateReady := "",this.updateMessage := "No se pudo iniciar la instalación. " err.Message
+            IniWrite("",this.config,"actualizaciones","ultima_carpeta")
             this.UpdateUpdateWindow()
             return false
         }
