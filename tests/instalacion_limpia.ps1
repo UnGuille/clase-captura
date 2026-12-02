@@ -38,8 +38,17 @@ Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'smoke_ui.ahk') -Destination $ui
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'capturar_ventana_ci.ps1') -Destination (Join-Path $appFolder '__capturar_ci.ps1')
 $engine = Join-Path $appFolder 'runtime\AutoHotkey64.exe'
 $ui = Start-Process -FilePath $engine -ArgumentList ('/ErrorStdOut "' + $uiScript + '"') -WorkingDirectory $appFolder -WindowStyle Hidden -PassThru -RedirectStandardError (Join-Path $testRoot 'ahk-error.txt') -RedirectStandardOutput (Join-Path $testRoot 'ahk-salida.txt')
+$null = $ui.Handle
 if (-not $ui.WaitForExit(120000)) { Stop-Process -Id $ui.Id; throw 'La prueba de interfaz superó dos minutos.' }
+$ui.WaitForExit()
+$reportFolder = Join-Path $repository 'tests\artifacts\instalacion'
+[void][IO.Directory]::CreateDirectory($reportFolder)
+foreach ($name in @('panel.png','historial.png','smoke-ok.txt','smoke-error.txt')) {
+    $report = Join-Path $env:CLASE_CAPTURA_DATA $name
+    if (Test-Path -LiteralPath $report) { Copy-Item -LiteralPath $report -Destination $reportFolder }
+}
 if ($ui.ExitCode -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $env:CLASE_CAPTURA_DATA 'smoke-ok.txt'))) {
+    Write-Output ('Salida de AutoHotkey: ' + $ui.ExitCode + ' · informe OK: ' + (Test-Path -LiteralPath (Join-Path $env:CLASE_CAPTURA_DATA 'smoke-ok.txt')))
     foreach ($path in @((Join-Path $testRoot 'ahk-error.txt'),(Join-Path $testRoot 'ahk-salida.txt'),(Join-Path $env:CLASE_CAPTURA_DATA 'smoke-error.txt'))) {
         if (Test-Path -LiteralPath $path) { Get-Content -LiteralPath $path -TotalCount 60 }
     }
