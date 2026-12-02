@@ -11,6 +11,10 @@ Aplicación de escritorio para Windows, pensada para reuniones de requisitos, en
 
 **[Descargar e instalar](https://github.com/UnGuille/clase-captura/releases/latest)** · [Guía de uso](docs/USO.md) · [Arquitectura](docs/ARQUITECTURA.md) · [Pruebas](PRUEBAS.md)
 
+![Panel compacto de Captura](docs/images/panel.png)
+
+Ventana real de la aplicación con datos ficticios, capturada en la prueba automatizada de Windows.
+
 ## Instalar
 
 1. Descarga **Captura-0.1.0-Setup-x64.exe** desde [Releases](https://github.com/UnGuille/clase-captura/releases/latest) y ejecútalo. Se instala para tu usuario, con acceso directo en Inicio.
@@ -36,6 +40,8 @@ La preparación inicial requiere internet, espacio en disco y puede descargar ci
 
 El micrófono se puede arrastrar y plegar sin interrumpir tareas. El panel, el editor y los ajustes se redimensionan desde sus bordes. **Ctrl + Alt + F9** graba/detiene; **F10** con los mismos modificadores pliega; **F11** recupera el panel en el centro.
 
+![Historial: buscar, abrir, renombrar y eliminar por separado](docs/images/historial.png)
+
 ## Privacidad y límites
 
 El audio y el texto se procesan en tu equipo; no hay claves de API. Los modelos y componentes se descargan de sus distribuidores. Tus carpetas podrían estar sincronizadas por Windows/OneDrive: elige una ubicación local si lo necesitas.
@@ -51,8 +57,9 @@ La interfaz está escrita en **AutoHotkey v2**, el motor y catálogo en **Python
 ```powershell
 git clone https://github.com/UnGuille/clase-captura.git
 cd clase-captura
-python -m pip install -r requirements.txt
-python -m unittest discover -s tests -p "test_*.py" -v
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py" -v
 .\Iniciar.cmd
 ```
 
@@ -61,6 +68,8 @@ La suite unitaria usa datos sintéticos y las dependencias de `requirements.txt`
 Este proyecto incluye gestión de errores y cancelación, escritura atómica, catálogo reconstruible, restauración sin sobrescrituras, revisión IA con control de versiones y un empaquetado por lista de archivos permitidos. [Decisiones y estructura](docs/ARQUITECTURA.md).
 
 **GitHub Actions** ejecuta regresiones en Windows y Linux. En un runner desechable de Windows también construye el instalador, prepara componentes desde cero, transcribe voz sintética y comprueba recorridos de la interfaz. Los tags `v*` publican una release sólo después de esas comprobaciones, con instalador, ZIP y SHA-256.
+
+Las acciones de terceros están fijadas a commits concretos para controlar qué código ejecuta la automatización.
 
 [Contribuir](CONTRIBUTING.md) · [Cambios](CHANGELOG.md) · [Informar un fallo](https://github.com/UnGuille/clase-captura/issues/new/choose)
 

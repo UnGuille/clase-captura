@@ -114,6 +114,13 @@ LiberarInstanciaCaptura(*) {
 
 class ClaseCaptura {
     __New() {
+        this.iconSmall := 0,this.iconLarge := 0
+        iconPath := A_ScriptDir "\assets\captura.ico"
+        if FileExist(iconPath) {
+            try TraySetIcon(iconPath)
+            this.iconSmall := DllCall("LoadImageW","ptr",0,"str",iconPath,"uint",1,"int",16,"int",16,"uint",0x10,"ptr")
+            this.iconLarge := DllCall("LoadImageW","ptr",0,"str",iconPath,"uint",1,"int",32,"int",32,"uint",0x10,"ptr")
+        }
         this.data := EnvGet("LOCALAPPDATA") "\ClaseCaptura"
         if EnvGet("CLASE_CAPTURA_DATA") != ""
             this.data := EnvGet("CLASE_CAPTURA_DATA")
@@ -178,6 +185,10 @@ class ClaseCaptura {
             g.Opt("-Owner -ToolWindow +E0x40000")
         g.BackColor := "0F0F0F"
         g.SetFont("s10 cF1F1F1", "Segoe UI")
+        if this.iconSmall
+            SendMessage(0x80,0,this.iconSmall,g)
+        if this.iconLarge
+            SendMessage(0x80,1,this.iconLarge,g)
         try DllCall("dwmapi\DwmSetWindowAttribute", "ptr", g.Hwnd, "uint", 20, "int*", 1, "uint", 4)
     }
 
@@ -1954,6 +1965,9 @@ class ClaseCaptura {
     }
 
     OnExit(*) {
+        for icon in [this.iconSmall,this.iconLarge]
+            if icon
+                try DllCall("DestroyIcon","ptr",icon)
         if IsObject(this.historyTask)
             try FileOpen(this.historyTask.dir "\cancelar","w").Close()
         try this.SaveSizes()
