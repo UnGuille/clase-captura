@@ -4,7 +4,7 @@ Grabación, transcripción y notas locales para reuniones de requisitos con clie
 
 ## Empezar sin comandos
 
-1. Abre **ClaseCaptura.ahk** con **AutoHotkey v2** y pulsa el micrófono.
+1. Instala Captura desde [Releases](https://github.com/UnGuille/clase-captura/releases/latest) y ábrelo desde Inicio; con el ZIP, extráelo completo y abre **Iniciar.cmd**. Después pulsa el micrófono. Si ya usas AutoHotkey v2, también puedes abrir **ClaseCaptura.ahk**.
 2. La aplicación comprueba los componentes y la voz que necesita, sin conectarse a internet para esa comprobación.
 3. Si falta algo, pulsa **Preparar Captura** y después **Preparar y continuar**. El asistente muestra el progreso y permite reintentar o cancelar.
 4. Elige **Grabar** o **Abrir archivo**. Después aparecerá la siguiente acción: transcribir, detener y guardar, o ver el resultado.
@@ -29,7 +29,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Instalar.ps1 -Permitir
 
 La pantalla principal tiene dos entradas: **Grabar** y **Abrir archivo**. Al elegir un audio aparece **Transcribir**; al terminar, **Ver transcripción**. Cancelar sólo aparece durante una tarea. El progreso desaparece cuando no se necesita.
 
-Arriba están los iconos de **Tus sesiones**, **Ajustes** y **Minimizar**, con ayuda al pasar el mouse. Tus sesiones permite recuperar las últimas doce grabaciones o transcripciones. **Detalles** conserva los mensajes completos y permite abrir los registros; los avisos técnicos sobre el procesador o NVIDIA no ocupan la pantalla principal.
+Arriba están los iconos de **Tus sesiones**, **Ajustes** y **Minimizar**, con ayuda al pasar el mouse. Tus sesiones permite buscar y gestionar todas las grabaciones y transcripciones encontradas en sus carpetas. **Detalles** conserva los mensajes completos y permite abrir los registros; los avisos técnicos sobre el procesador o NVIDIA no ocupan la pantalla principal.
 
 Los errores habituales proponen un paso concreto: preparar una voz faltante, elegir otro archivo si no tiene audio legible, revisar el micrófono, usar el procesador si falla NVIDIA o consultar los archivos si no se pudo guardar. Los proyectos originales se mantienen al reintentar.
 
@@ -139,7 +139,7 @@ Cancelar es cooperativo. Después de 20 segundos el panel puede ofrecer terminar
 - WASAPI depende de los dispositivos, drivers, permisos y salidas activas. Cambiarlos durante una captura puede interrumpirla.
 - La captura de pantalla usa CPU; no se promete sincronía exacta con entradas independientes. Vídeo protegido puede verse negro.
 - La cancelación de una carga o llamada bloqueada puede tardar.
-- Se probaron medios sintéticos, audio de seis minutos, exportaciones, revisión local y la interfaz. Consulta [PRUEBAS.md](PRUEBAS.md) para resultados y límites; no se transcribieron reuniones privadas ni sesiones de varias horas.
+- Se probaron medios sintéticos, audio de seis minutos, exportaciones, revisión local y la interfaz. Consulta [PRUEBAS.md](../PRUEBAS.md) para resultados y límites; no se transcribieron reuniones privadas ni sesiones de varias horas.
 
 ## Componentes
 

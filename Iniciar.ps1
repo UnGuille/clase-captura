@@ -62,7 +62,7 @@ try {
                 Show-Progress 'Descargando el componente oficial para abrir Captura…'
                 Start-Sleep -Milliseconds 150
             }
-            $download.GetAwaiter().GetResult()
+            [void]$download.GetAwaiter().GetResult()
         } finally { $client.Dispose() }
         if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $runtime.sha256) {
             throw 'La descarga no coincide con su SHA-256 verificado. No se ejecutó. Vuelve a intentarlo.'

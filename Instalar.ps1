@@ -68,7 +68,9 @@ function Download-Signed([string]$Url,[string]$Name,[string]$Publisher) {
             if ((Test-Cancel) -or ((Get-Date)-$started).TotalMinutes -gt 20) { $client.CancelAsync(); Assert-Continue; throw 'No se pudo terminar la descarga. Comprueba internet e inténtalo de nuevo.' }
             Start-Sleep -Milliseconds 200
         }
-        $task.GetAwaiter().GetResult()
+        # Algunas versiones de .NET emiten un resultado vacío a la salida de
+        # PowerShell. No debe convertirse en otro elemento de la ruta devuelta.
+        [void]$task.GetAwaiter().GetResult()
     } finally { $client.Dispose() }
     Assert-Continue
     $signature = Get-AuthenticodeSignature -LiteralPath $destination
