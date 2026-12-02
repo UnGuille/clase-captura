@@ -1,5 +1,27 @@
 # Pruebas de grabación y transcripción
 
+## Interfaz y preparación guiada (2 de diciembre de 2026)
+
+- Pantalla principal reducida a 400 × 304 píxeles lógicos: Grabar, Abrir archivo y siguiente acción según el estado. Se comprobó visualmente el inicio limpio, sin Cancelar ni barra de progreso cuando está inactiva, y los iconos dibujados de historial, ajustes y minimizar.
+- Ajustes por secciones sobre la misma ventana. Se comprobaron visualmente Audio y Transcripción, con idioma automático y calidad legible sin nombres técnicos.
+- La prueba visual se interrumpió con la tecla Esc del usuario. No se hicieron más acciones de interfaz después. La selección de archivos, el historial nuevo y todos los recorridos visuales del asistente quedan pendientes de validación manual.
+- 18 pruebas automáticas pasaron: 13 regresiones de persistencia, reconocimiento, edición y revisión, y 5 de preparación (componentes faltantes, voz ausente o incompleta, entorno listo y lector bloqueado).
+- `tests/probar_preparacion.ps1`: pasaron las comprobaciones de entorno listo, voz faltante, entorno faltante y cancelación. No descargó ni instaló software.
+- También se ejecutó la preparación completa con los componentes y la voz ya instalados: terminó como `ready`, reutilizando el entorno existente sin descargarlo otra vez. No se ejecutaron instalaciones nuevas de Python u Ollama en esta PC.
+- Transcripción real de la muestra sintética de 14,7 segundos: 4 frases, con TXT, SRT, JSON, Markdown, audio y Word generados correctamente. No se usaron micrófono ni captura de pantalla.
+- Se encontró un bloqueo de Windows al importar `lxml.etree`, utilizado por `python-docx`. La exportación Word se sustituyó por DOCX Open XML con ZIP/XML de la biblioteca estándar de Python; esos paquetes ya no son requisitos. No se cambiaron políticas ni se ejecutó el componente bloqueado.
+- `tests/probar_word.ps1` abrió el DOCX con `System.IO.Packaging` de Windows y comprobó sus relaciones, tipos y XML. No se abrió Word visualmente después de detenerse las pruebas de interfaz.
+
+Para reproducir las nuevas comprobaciones sin controlar ventanas:
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s .\tests -p "test_*.py" -v
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\probar_preparacion.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\probar_word.ps1 -Documento "C:\ruta\al\proyecto\clase.docx"
+```
+
+Las pruebas de preparación requieren que el entorno real y el modelo `small` ya estén disponibles para el caso «listo». Los casos de componentes ausentes se verificaron en aislamiento; no se desinstalaron componentes del usuario para provocarlos. La descarga, firma e instalación nuevas requieren comprobación adicional en un equipo limpio con internet.
+
 ## Audio largo y micrófono compacto
 
 Comprobación del 1 de diciembre de 2026 con la misma instalación y modelo `small` en CPU:

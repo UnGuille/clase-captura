@@ -5,4 +5,3 @@ soundcard>=0.4.3,<0.5
 numpy>=1.26.4,<2
 soundfile>=0.13,<0.14
 imageio-ffmpeg>=0.6,<0.7
-python-docx>=1.1,<2

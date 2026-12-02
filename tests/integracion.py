@@ -85,8 +85,10 @@ def verify_exports(folder, expect_voice=True):
     assert data and all(s["end"] >= s["start"] >= 0 for s in data)
     for name in ("transcripcion.txt", "transcripcion.srt", "segmentos.tsv", "clase.md", "clase.docx"):
         assert (folder / name).stat().st_size > 0, name
-    from docx import Document
-    assert any("Transcripción" in p.text for p in Document(folder / "clase.docx").paragraphs)
+    import xml.etree.ElementTree as ET
+    from zipfile import ZipFile
+    with ZipFile(folder / "clase.docx") as package:
+        assert "Transcripción" in " ".join(ET.fromstring(package.read("word/document.xml")).itertext())
     text = " ".join(s["text"] for s in data)
     normalized = "".join(c for c in unicodedata.normalize("NFD", text.lower()) if unicodedata.category(c) != "Mn")
     if expect_voice:

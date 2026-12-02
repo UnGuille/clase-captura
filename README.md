@@ -2,28 +2,38 @@
 
 Grabación, transcripción y notas locales para reuniones de requisitos con clientes, entrevistas, conferencias, clases y otros audios en Windows 10/11. Un micrófono flotante de **32 × 32 píxeles lógicos** abre un panel oscuro con acentos rojos, botones redondeados y el estilo del mostrador de teclas. Windows adapta su tamaño físico al escalado de pantalla.
 
-## Preparación
+## Empezar sin comandos
 
-Necesitas **AutoHotkey v2** y **Python 3.11 o 3.12 de 64 bits**. Instala las dependencias desde esta carpeta, sin abrir PowerShell como administrador:
+1. Abre **ClaseCaptura.ahk** con **AutoHotkey v2** y pulsa el micrófono.
+2. La aplicación comprueba los componentes y la voz que necesita, sin conectarse a internet para esa comprobación.
+3. Si falta algo, pulsa **Preparar Captura** y después **Preparar y continuar**. El asistente muestra el progreso y permite reintentar o cancelar.
+4. Elige **Grabar** o **Abrir archivo**. Después aparecerá la siguiente acción: transcribir, detener y guardar, o ver el resultado.
+
+La preparación puede instalar Python compatible de 64 bits para tu usuario, crear `.venv`, instalar los componentes de audio y descargar el modelo de voz elegido. Reutiliza lo que ya está disponible. Requiere internet si falta una descarga; puede ocupar cientos de MB y, con los modelos grandes, varios GB. Se muestra esa información antes de empezar. No necesitas escribir comandos ni abrir la aplicación como administrador.
+
+Los instaladores se obtienen de los sitios oficiales de Python y Ollama y se verifica su firma antes de ejecutarlos. La preparación no configura CUDA ni cambia la seguridad de Windows: la transcripción funciona con el procesador del equipo. Si Windows o una red administrada impiden instalar algo, el asistente permite consultar los detalles; no puede garantizar resolver restricciones de la organización.
+
+Después de preparar los componentes y la voz puedes transcribir sin conexión. Para volver a comprobar o reparar, entra en **Ajustes → Revisar preparación**. Si ya tienes Python 3.11/3.12 de 64 bits en otra ubicación, **Elegir Python existente** permite indicarlo.
+
+La preparación de **Notas IA** es independiente y opcional. Instala Ollama si falta y reutiliza modelos locales; si no encuentra uno, puede descargar `qwen3.5:4b`. Esta descarga puede ocupar varios GB. Puedes grabar y transcribir sin prepararla.
+
+Para usuarios que prefieran la consola:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Instalar.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Instalar.ps1 -PermitirInstalarPython -Modelo small
 ```
 
-Si Python no está en la ubicación habitual:
+`-Comprobar` sólo diagnostica y no instala ni descarga. `-Python "C:\ruta\python.exe"` permite indicar una instalación existente. FFmpeg está incluido en imageio-ffmpeg; también puedes proporcionar tu propia compilación en `herramientas\ffmpeg.exe`.
 
-```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Instalar.ps1 -Python "C:\ruta\python.exe"
-```
+## Una pantalla, un siguiente paso
 
-El instalador crea `.venv`, instala dependencias y comprueba sus importaciones. No graba ni descarga modelos de voz. FFmpeg viene incluido en imageio-ffmpeg; puedes proporcionar tu propia compilación con gdigrab/libx264 en `herramientas\ffmpeg.exe`.
+La pantalla principal tiene dos entradas: **Grabar** y **Abrir archivo**. Al elegir un audio aparece **Transcribir**; al terminar, **Ver transcripción**. Cancelar sólo aparece durante una tarea. El progreso desaparece cuando no se necesita.
 
-1. Abre **ClaseCaptura.ahk** con AutoHotkey v2 y pulsa el micrófono para expandirlo.
-2. En **Ajustes**, elige un modelo de voz y pulsa **Descargar**. Requiere internet y confirmación; los modelos grandes pueden ocupar varios GB.
-3. El modelo inicial es `small`. También están disponibles tiny, base, medium, large-v3-turbo y large-v3.
-4. **Guardar y detectar fuentes** enumera micrófonos, salidas y modelos de Ollama instalados; no graba una muestra.
+Arriba están los iconos de **Tus sesiones**, **Ajustes** y **Minimizar**, con ayuda al pasar el mouse. Tus sesiones permite recuperar las últimas doce grabaciones o transcripciones. **Detalles** conserva los mensajes completos y permite abrir los registros; los avisos técnicos sobre el procesador o NVIDIA no ocupan la pantalla principal.
 
-Después de instalar y descargar el modelo puedes transcribir sin conexión. No se descargan pesos automáticamente al intentar transcribir: si falta el modelo, aparece el botón **Descargar modelo** y un mensaje en español.
+Los errores habituales proponen un paso concreto: preparar una voz faltante, elegir otro archivo si no tiene audio legible, revisar el micrófono, usar el procesador si falla NVIDIA o consultar los archivos si no se pudo guardar. Los proyectos originales se mantienen al reintentar.
+
+Los ajustes se distribuyen en **Audio**, **Transcripción**, **Notas IA** y **Más**. Puedes cambiar de sección sin reconstruir ni cerrar la ventana. Los campos de contexto y glosario son opcionales.
 
 ## Micrófono flotante
 
@@ -37,7 +47,7 @@ Un punto rojo indica grabación y uno gris, procesamiento. Plegar no interrumpe 
 | Ctrl + Alt + F10 | Plegar o expandir |
 | Ctrl + Alt + F11 | Recuperar el panel centrado en la pantalla principal |
 
-El panel principal aparece en la barra de tareas; el micrófono es una herramienta flotante sin otra entrada en esa barra. Arrastra el título para mover el panel. Puedes redimensionar el panel principal, Ajustes, el editor y la comparación de IA desde sus bordes o esquinas. El micrófono conserva su tamaño compacto. Los controles se recolocan sin ocultar ni reconstruir la ventana.
+El panel principal aparece en la barra de tareas; el micrófono es una herramienta flotante sin otra entrada en esa barra. Arrastra el título para mover el panel. Puedes redimensionar el panel principal, Ajustes, el editor y la comparación de IA desde sus bordes o esquinas. El micrófono conserva su tamaño compacto. Los controles se recolocan sobre la misma ventana. Al actualizar este diseño, el panel toma una vez el tamaño inicial de 400 × 304 píxeles lógicos.
 
 Ejecutar de nuevo el mismo archivo muestra la instancia existente sin detener su trabajo. Al actualizar, cierra primero la copia anterior desde **Salir** y vuelve a abrir el archivo; abrirlo dos veces no recarga su código. Si aún graba o guarda, espera a que termine antes de salir. Un fallo al iniciar muestra un aviso y deja `%LOCALAPPDATA%\ClaseCaptura\inicio-error.log`.
 
@@ -53,7 +63,7 @@ Puedes activar **Grabar pantalla también**, elegir monitor o seleccionar una re
 
 ## Abrir archivos y arrastrar y soltar
 
-**Abrir archivo** acepta uno o varios medios. También puedes **soltarlos sobre el micrófono o el panel**. Pulsa **Transcribir** para procesarlos. Si son varios, pasan por una cola uno por uno; **Cola / proyectos** permite ver pendientes y abrir proyectos anteriores. Soltar archivos durante una tarea los añade sin interrumpirla; si estaba transcribiendo, continúa con ellos al terminar.
+**Abrir archivo** acepta uno o varios medios. También puedes **soltarlos sobre el micrófono o el panel**. Pulsa **Transcribir** para procesarlos. Si son varios, pasan por una cola uno por uno; **Tus sesiones** permite abrir proyectos anteriores. Al terminar uno, el botón principal permite continuar con los siguientes. Soltar archivos durante una tarea los añade sin interrumpirla; si estaba transcribiendo, continúa con ellos al terminar.
 
 El selector incluye MP4, MKV, MOV, AVI, WebM, M4V, MPEG, MPG, MTS, M2TS, TS, WMV, FLV, 3GP, MXF, MP3, WAV, M4A, AAC, FLAC, OGG, Opus, WMA, AIF/AIFF, AMR, M4B, MP2, AC3, CAF y WEBA. Puedes elegir otros con «Todos los archivos»: la compatibilidad real depende de FFmpeg y de que tengan una pista de audio legible. Archivos incompletos, protegidos o sin sonido pueden rechazarse.
 
@@ -77,7 +87,7 @@ En Ajustes puedes desmarcar **Filtrar silencios** para música o audio difícil.
 
 El editor permite seleccionar una frase, editarla, escuchar 15 segundos desde su tiempo y guardar TXT, SRT, JSON, Markdown y Word. El doble clic lleva al área de edición. Las correcciones conservan los tiempos. Las ediciones pendientes se mantienen al ocultar el editor y se pregunta antes de descartarlas al cambiar de archivo o salir.
 
-En **Ajustes → Contexto / tema**, escribe el tema, por ejemplo «Reunión de requisitos del portal de pedidos del cliente». En **Glosario / nombres**, añade productos, términos, siglas o apellidos tal como deben escribirse. Son pistas para el reconocedor, parecidas al vocabulario personalizado de un teclado. Usa pistas breves y relevantes: no completan lo que no se escuchó ni garantizan una palabra correcta.
+En **Ajustes → Transcripción → ¿De qué tratará?**, escribe el tema, por ejemplo «Reunión de requisitos del portal de pedidos del cliente». En el campo de nombres y palabras, añade productos, términos, siglas o apellidos tal como deben escribirse. Son pistas para el reconocedor, parecidas al vocabulario personalizado de un teclado. Usa pistas breves y relevantes: no completan lo que no se escuchó ni garantizan una palabra correcta.
 
 **Revisar con IA** propone puntuación, tildes y correcciones conservadoras de términos. Necesita Ollama abierto y un modelo local instalado. **Automático (local)** elige el de menor tamaño entre los disponibles; también puedes indicar uno concreto. **Abrir Ollama** en Ajustes abre su aplicación si está instalada. La grabación y la transcripción normal funcionan sin Ollama.
 
@@ -89,7 +99,7 @@ Estas comprobaciones no garantizan equivalencia de significado. La IA puede camb
 
 ## Notas y acuerdos con Ollama
 
-Instala y abre Ollama y descarga un modelo **local** adecuado para tu memoria. Puedes ver los instalados con `ollama list`. La aplicación no descarga modelos de Ollama por su cuenta. **Guardar y detectar fuentes** actualiza la lista de modelos en Ajustes.
+En **Ajustes → Notas IA**, pulsa **Preparar notas IA** para instalar lo que falte. También puedes usar una instalación y modelos locales existentes. **Buscar modelos** actualiza la lista. La descarga de modelos sólo empieza al iniciar expresamente la preparación; no se descarga al grabar ni al transcribir.
 
 En el editor, guarda las correcciones y pulsa **Crear notas**. La transcripción se procesa en bloques para resumir necesidades y requisitos, decisiones y acuerdos, conceptos explicados, preguntas abiertas y pendientes. Los responsables y fechas sólo se incluyen si se mencionaron, y se pide distinguir propuestas de decisiones confirmadas. Las notas se colocan arriba de la transcripción, con referencias horarias. Son contenido generado por IA que debes revisar.
 
@@ -109,7 +119,7 @@ La carpeta inicial es **Documentos\Clase Captura**, que puede estar sincronizada
 | revision-ia.json / .tsv | Propuesta de revisión opcional |
 | reconocimiento.json | Duración procesada, idioma y diagnóstico del filtro de voz |
 | apuntes.md | Apuntes generados si se solicitaron |
-| clase.md / clase.docx | Apuntes y transcripción completa |
+| clase.md / clase.docx | Notas y transcripción completa; DOCX generado directamente en Open XML |
 | _captura/ | Pistas propias originales para recuperar o rehacer la mezcla |
 
 No se borra automáticamente ningún proyecto ni vídeo externo. Las pistas `_captura` ocupan espacio adicional y se conservan deliberadamente; no son respaldos del código. Una interrupción puede dejar pistas parciales; no se garantiza recuperar encabezados incompletos. El audio normalizado temporal se limpia al terminar o cancelar normalmente.
@@ -117,6 +127,8 @@ No se borra automáticamente ningún proyecto ni vídeo externo. Las pistas `_ca
 Los proyectos anteriores pueden seguir dependiendo de un archivo externo. Las referencias se guardan como rutas absolutas: si mueves la carpeta de un proyecto, vuelve a importar su `audio.flac` para crear una transcripción en la ubicación nueva. Si Word tiene abierto `clase.docx`, ciérralo antes de exportar otra vez; los archivos de texto pueden haberse guardado aunque Word impida actualizar su documento.
 
 Configuración, modelos y estados: `%LOCALAPPDATA%\ClaseCaptura`. Cada trabajo tiene `estado.ini`; si falla, deja `error.log` y registros de sus subprocesos. **Ver estado completo** en la bandeja permite leer el mensaje entero.
+
+La exportación Word utiliza ZIP y XML incluidos en Python. No necesita `python-docx` ni `lxml`, para evitar que el bloqueo de una DLL de exportación impida guardar toda la transcripción. Sigue la [estructura de documentos Open XML de Microsoft](https://learn.microsoft.com/en-us/office/open-xml/word/structure-of-a-wordprocessingml-document).
 
 Cancelar es cooperativo. Después de 20 segundos el panel puede ofrecer terminar únicamente el motor que inició; sus hijos pertenecen a un Job de Windows para no dejar FFmpeg grabando. Si la interfaz se cierra inesperadamente, el motor detecta la falta de latido e intenta finalizar la captura. Una parada normal es la opción que mejor permite cerrar los archivos.
 
@@ -133,8 +145,8 @@ Cancelar es cooperativo. Después de 20 segundos el panel puede ofrecer terminar
 
 ```powershell
 cd "C:\Users\EseGu\OneDrive\Documents\AutoHotkey\clase-captura"
-git add -- .gitignore ClaseCaptura.ahk motor.py README.md PRUEBAS.md tests
-git commit -m "Corrige el filtrado de audio largo y reduce el micrófono flotante"
+git add -- ClaseCaptura.ahk Instalar.ps1 preparar.py motor.py requirements.txt README.md PRUEBAS.md tests
+git commit -m "Simplifica la interfaz y añade preparación guiada de componentes"
 git push
 ```
 

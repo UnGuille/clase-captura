@@ -147,7 +147,10 @@ def manifest(folder: Path, **updates):
     doc = json.loads(path.read_text(encoding="utf-8"))
     doc.update(updates)
     atomic_text(path, json.dumps(doc, ensure_ascii=False, indent=2))
-    ini_write(folder / "proyecto.ini", {"source": doc.get("source", ""), "project": str(folder), "title": doc.get("title", "")})
+    recognition = doc.get("recognition", {})
+    ini_write(folder / "proyecto.ini", {"source": doc.get("source", ""), "project": str(folder), "title": doc.get("title", ""),
+        "audio_seconds": recognition.get("audio_seconds", 0), "segments": recognition.get("segment_count", 0),
+        "language": recognition.get("language", ""), "review_recommended": int(bool(recognition.get("vad_retried")))})
     return doc
 
 
@@ -405,6 +408,55 @@ def timestamp(seconds: float, srt=False):
     return f"{hour:02}:{minute:02}:{second:02}" + (f",{ms:03}" if srt else "")
 
 
+def write_word(path: Path, notes: str, segments):
+    """DOCX Open XML con la biblioteca estándar; no requiere DLL de lxml."""
+    import xml.etree.ElementTree as ET
+    from zipfile import ZipFile, ZIP_DEFLATED
+    namespace = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    ET.register_namespace("w", namespace)
+    tag = lambda name: "{" + namespace + "}" + name
+    document = ET.Element(tag("document"))
+    body = ET.SubElement(document, tag("body"))
+
+    def paragraph(text, style="Normal"):
+        node = ET.SubElement(body, tag("p"))
+        properties = ET.SubElement(node, tag("pPr"))
+        ET.SubElement(properties, tag("pStyle"), {tag("val"): style})
+        run = ET.SubElement(node, tag("r"))
+        value = ET.SubElement(run, tag("t"), {"{http://www.w3.org/XML/1998/namespace}space": "preserve"})
+        value.text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]", "", text)
+
+    paragraph("Notas de la sesión", "Title")
+    for line in notes.splitlines():
+        if line.startswith("#"):
+            paragraph(line.lstrip("# "), "Heading" + str(min(3, len(line)-len(line.lstrip("#")))))
+        else:
+            paragraph(line)
+    paragraph("Transcripción completa", "Heading1")
+    for segment in segments:
+        paragraph(f"[{timestamp(segment['start'])}] {segment['text']}")
+    section = ET.SubElement(body, tag("sectPr"))
+    ET.SubElement(section, tag("pgSz"), {tag("w"): "11906", tag("h"): "16838"})
+    ET.SubElement(section, tag("pgMar"), {tag("top"): "1440", tag("right"): "1440", tag("bottom"): "1440", tag("left"): "1440"})
+    styles = ET.Element(tag("styles"))
+    for name, size in (("Normal",22),("Title",36),("Heading1",30),("Heading2",26),("Heading3",24)):
+        style = ET.SubElement(styles, tag("style"), {tag("type"): "paragraph", tag("styleId"): name})
+        ET.SubElement(style, tag("name"), {tag("val"): name})
+        if name != "Normal":
+            ET.SubElement(style, tag("basedOn"), {tag("val"): "Normal"})
+        properties = ET.SubElement(style, tag("rPr"))
+        ET.SubElement(properties, tag("rFonts"), {tag("ascii"): "Calibri", tag("hAnsi"): "Calibri"})
+        ET.SubElement(properties, tag("sz"), {tag("val"): str(size)})
+        if name != "Normal":
+            ET.SubElement(properties, tag("b"))
+    with ZipFile(path, "w", compression=ZIP_DEFLATED) as package:
+        package.writestr("[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>')
+        package.writestr("_rels/.rels", '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+        package.writestr("word/_rels/document.xml.rels", '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>')
+        package.writestr("word/document.xml", ET.tostring(document, encoding="utf-8", xml_declaration=True))
+        package.writestr("word/styles.xml", ET.tostring(styles, encoding="utf-8", xml_declaration=True))
+
+
 def export_project(folder: Path, segments: list[dict]):
     text = "\n".join(f"[{timestamp(s['start'])}] {s['text']}" for s in segments)
     atomic_text(folder / "transcripcion.txt", text + "\n")
@@ -416,20 +468,9 @@ def export_project(folder: Path, segments: list[dict]):
     notes = notes_file.read_text(encoding="utf-8") if notes_file.exists() else "Apuntes todavía no generados."
     content = "# Notas de la sesión\n\n" + notes + "\n\n# Transcripción completa\n\n" + text + "\n"
     atomic_text(folder / "clase.md", content)
-    from docx import Document
-    doc = Document()
-    doc.add_heading("Notas de la sesión", 0)
-    for line in notes.splitlines():
-        if line.startswith("#"):
-            doc.add_heading(line.lstrip("# "), min(3, len(line) - len(line.lstrip("#"))))
-        else:
-            doc.add_paragraph(line)
-    doc.add_heading("Transcripción completa", 1)
-    for segment in segments:
-        doc.add_paragraph(f"[{timestamp(segment['start'])}] {segment['text']}")
     temporary = folder / "clase.nueva.docx"
     try:
-        doc.save(temporary)
+        write_word(temporary, notes, segments)
         replace_file(temporary, folder / "clase.docx")
     finally:
         temporary.unlink(missing_ok=True)

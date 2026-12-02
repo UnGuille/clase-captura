@@ -95,8 +95,14 @@ class ExportTests(unittest.TestCase):
             motor.export_project(folder, segments)
             self.assertIn("00:00:59,999 --> 00:01:01,500", (folder / "transcripcion.srt").read_text(encoding="utf-8"))
             self.assertEqual(json.loads((folder / "transcripcion.json").read_text(encoding="utf-8")), segments)
-            from docx import Document
-            self.assertTrue(any("México" in p.text for p in Document(folder / "clase.docx").paragraphs))
+            import xml.etree.ElementTree as ET
+            from zipfile import ZipFile
+            with ZipFile(folder / "clase.docx") as package:
+                document = ET.fromstring(package.read("word/document.xml"))
+                self.assertIn("México", " ".join(document.itertext()))
+                self.assertIn("[Content_Types].xml", package.namelist())
+                for name in package.namelist():
+                    ET.fromstring(package.read(name))
 
 
 class RecognitionTests(unittest.TestCase):
