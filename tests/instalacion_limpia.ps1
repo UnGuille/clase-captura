@@ -7,7 +7,7 @@ $testRoot = Join-Path $env:RUNNER_TEMP ('captura-' + [guid]::NewGuid().ToString(
 $appFolder = Join-Path $testRoot 'aplicacion'
 $setup = Start-Process -FilePath $Instalador -ArgumentList ('/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="' + $appFolder + '"') -WindowStyle Hidden -PassThru -Wait
 if ($setup.ExitCode -ne 0) { throw 'El instalador no terminó correctamente.' }
-foreach ($name in @('ClaseCaptura.ahk','Sesiones.ahk','historial.py','Iniciar.ps1','assets\captura.ico')) {
+foreach ($name in @('ClaseCaptura.ahk','Sesiones.ahk','Grabacion.ahk','Actualizaciones.ahk','Actualizar.ps1','historial.py','Iniciar.ps1','assets\captura.ico')) {
     if (-not (Test-Path -LiteralPath (Join-Path $appFolder $name))) { throw ('Falta en el paquete: ' + $name) }
 }
 $env:CLASE_CAPTURA_DATA = Join-Path $testRoot 'datos'
@@ -30,6 +30,8 @@ try {
 $python = Join-Path $appFolder '.venv\Scripts\python.exe'
 & $python (Join-Path $PSScriptRoot 'smoke_motor.py') --app $appFolder --work (Join-Path $testRoot 'medios') --models $env:CLASE_CAPTURA_MODELS
 if ($LASTEXITCODE -ne 0) { throw 'Falló la importación y transcripción real con el paquete instalado.' }
+& $python (Join-Path $PSScriptRoot 'smoke_pantalla.py') --app $appFolder --work (Join-Path $testRoot 'pantalla') --models $env:CLASE_CAPTURA_MODELS --voice (Join-Path $testRoot 'medios\voz.wav')
+if ($LASTEXITCODE -ne 0) { throw 'Falló la captura de la tarjeta propia y la mezcla de audio sintético.' }
 & $python (Join-Path $PSScriptRoot 'crear_historial_demo.py') $env:CLASE_CAPTURA_DATA
 if ($LASTEXITCODE -ne 0) { throw 'No se pudieron generar las sesiones ficticias.' }
 # El smoke incluye la copia instalada, nunca un script ajeno al paquete.
@@ -64,4 +66,5 @@ $reportFolder = Join-Path $repository 'tests\artifacts\instalacion'
 [void][IO.Directory]::CreateDirectory($reportFolder)
 Copy-Item -LiteralPath (Join-Path $env:CLASE_CAPTURA_DATA 'smoke-ok.txt') -Destination $reportFolder
 Copy-Item -LiteralPath (Join-Path $testRoot 'medios\resultado.json') -Destination $reportFolder
+Copy-Item -LiteralPath (Join-Path $testRoot 'pantalla\resultado.json') -Destination (Join-Path $reportFolder 'pantalla-resultado.json')
 foreach ($name in @('panel.png','historial.png')) { Copy-Item -LiteralPath (Join-Path $env:CLASE_CAPTURA_DATA $name) -Destination $reportFolder }

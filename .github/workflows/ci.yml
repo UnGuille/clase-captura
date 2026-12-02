@@ -25,10 +25,16 @@ jobs:
           python -m pip install --only-binary=:all: -r requirements.txt
       - name: Regresiones sin descargar modelos
         run: python -m unittest discover -s tests -p "test_*.py" -v
+      - name: Validar versiones, origen y hashes del actualizador
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: .\tests\probar_actualizaciones.ps1
   windows:
     name: Instalador e instalación desde cero
     runs-on: windows-latest
     timeout-minutes: 30
+    env:
+      CLASE_CAPTURA_DISABLE_UPDATES: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Preparar compilador de instaladores
@@ -44,8 +50,12 @@ jobs:
       - name: Probar instalación, descarga verificada, transcripción e interfaz
         shell: powershell
         run: |
-          $setup = (Get-ChildItem -LiteralPath .\dist -Filter '*Setup-x64.exe').FullName
+          $version = (Get-Content -LiteralPath .\VERSION -Raw).Trim()
+          $setup = Join-Path (Get-Location).Path ("dist\Captura-$version-Setup-x64.exe")
           .\tests\instalacion_limpia.ps1 -Instalador $setup
+      - name: Probar actualización real y conservación de datos
+        shell: powershell
+        run: .\tests\probar_actualizacion_real.ps1
       - name: Conservar instalador comprobado
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

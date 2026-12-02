@@ -10,7 +10,7 @@ $distribution = Join-Path $projectRoot 'dist'
 [void][IO.Directory]::CreateDirectory($distribution)
 & (Join-Path $PSScriptRoot 'crear_icono.ps1')
 # Lista explícita: nunca empaquetar un checkout completo ni sus datos locales.
-$allowedFiles = @('ClaseCaptura.ahk','Sesiones.ahk','motor.py','historial.py','preparar.py','Instalar.ps1','Iniciar.ps1','Iniciar.cmd','runtime.json','requirements.txt','VERSION','README.md','LICENSE','THIRD_PARTY_NOTICES.md')
+$allowedFiles = @('ClaseCaptura.ahk','Sesiones.ahk','Grabacion.ahk','Actualizaciones.ahk','Actualizar.ps1','motor.py','historial.py','preparar.py','Instalar.ps1','Iniciar.ps1','Iniciar.cmd','runtime.json','requirements.txt','VERSION','README.md','LICENSE','THIRD_PARTY_NOTICES.md')
 foreach ($name in $allowedFiles) { Copy-Item -LiteralPath (Join-Path $projectRoot $name) -Destination (Join-Path $stage $name) }
 foreach ($name in @('assets','docs')) { Copy-Item -LiteralPath (Join-Path $projectRoot $name) -Destination (Join-Path $stage $name) -Recurse }
 $zipPath = Join-Path $distribution ("Captura-$Version-portable-x64.zip")
@@ -24,6 +24,9 @@ if (-not $SoloZip) {
     & $Compiler ("/DMyAppVersion=$Version") ("/DPackageRoot=$stage") ("/DOutputPath=$distribution") (Join-Path $projectRoot 'packaging\Captura.iss')
     if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación del instalador.' }
     $releaseFiles += Join-Path $distribution ("Captura-$Version-Setup-x64.exe")
+    $stableInstaller=Join-Path $distribution 'Captura-Setup-x64.exe'
+    Copy-Item -LiteralPath (Join-Path $distribution ("Captura-$Version-Setup-x64.exe")) -Destination $stableInstaller -Force
+    $releaseFiles += $stableInstaller
 }
 $lines = foreach ($file in $releaseFiles) { (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant() + '  ' + [IO.Path]::GetFileName($file) }
 [IO.File]::WriteAllLines((Join-Path $distribution 'SHA256SUMS.txt'),$lines,[Text.UTF8Encoding]::new($false))
