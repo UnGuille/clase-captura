@@ -99,11 +99,11 @@ try {
         if (-not (Test-Path -LiteralPath $ollama)) {
             if ($Comprobar) { Publish-State 'needs_install' 'ollama_missing' 'Las notas con IA son opcionales. Puedes prepararlas cuando quieras.' 0; exit 0 }
             Publish-State 'working' 'downloading_ollama' 'Descargando la aplicación oficial para notas privadas…' 15
-            $installer=Download-Signed 'https://ollama.com/download/OllamaSetup.exe' 'OllamaSetup.exe' 'O=Ollama Inc\.'
+            $signedSetupPath=Download-Signed 'https://ollama.com/download/OllamaSetup.exe' 'OllamaSetup.exe' 'O=Ollama Inc\.'
             Publish-State 'working' 'installing_ollama' 'Instalando las notas con IA…' 35
-            $result=Invoke-Native $installer @('/VERYSILENT','/NORESTART','/SUPPRESSMSGBOXES')
+            $result=Invoke-Native $signedSetupPath @('/VERYSILENT','/NORESTART','/SUPPRESSMSGBOXES')
             if ($result.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $ollama)) { throw 'No se pudo terminar la instalación de las notas. Puedes seguir grabando y transcribiendo.' }
-            Remove-Item -LiteralPath $installer -ErrorAction SilentlyContinue
+            if ($signedSetupPath -and (Test-Path -LiteralPath $signedSetupPath -PathType Leaf)) { Remove-Item -LiteralPath $signedSetupPath -ErrorAction SilentlyContinue }
         }
         if ($Comprobar) { Publish-State 'ready' 'ollama_installed' 'La aplicación de notas está instalada.' 100; exit 0 }
         Publish-State 'working' 'starting_ollama' 'Abriendo las notas con IA…' 45
@@ -134,12 +134,12 @@ try {
     if (-not $pythonExe) {
         if (-not $PermitirInstalarPython) { throw 'No se encontró Python compatible. Usa Preparar desde la aplicación o indica -Python con su ruta.' }
         Publish-State 'working' 'downloading_python' 'Descargando Python desde su sitio oficial…' 10
-        $installer=Download-Signed 'https://www.python.org/ftp/python/3.12.10/python-3.12.10-amd64.exe' 'PythonSetup.exe' 'O=Python Software Foundation'
+        $signedSetupPath=Download-Signed 'https://www.python.org/ftp/python/3.12.10/python-3.12.10-amd64.exe' 'PythonSetup.exe' 'O=Python Software Foundation'
         Publish-State 'working' 'installing_python' 'Instalando Python sólo para tu usuario…' 20
         $pythonTarget = Join-Path $env:LOCALAPPDATA 'Programs\Python\Python312'
-        $result=Invoke-Native $installer @('/quiet','InstallAllUsers=0',('TargetDir=' + $pythonTarget),'Include_launcher=0','Include_test=0','PrependPath=0','Shortcuts=0')
+        $result=Invoke-Native $signedSetupPath @('/quiet','InstallAllUsers=0',('TargetDir=' + $pythonTarget),'Include_launcher=0','Include_test=0','PrependPath=0','Shortcuts=0')
         if ($result.ExitCode -ne 0 -and $result.ExitCode -ne 3010) { throw 'No se pudo instalar Python. Revisa los detalles o elige una instalación que ya tengas.' }
-        Remove-Item -LiteralPath $installer -ErrorAction SilentlyContinue
+        if ($signedSetupPath -and (Test-Path -LiteralPath $signedSetupPath -PathType Leaf)) { Remove-Item -LiteralPath $signedSetupPath -ErrorAction SilentlyContinue }
         $pythonExe=Find-Python
         if (-not $pythonExe) { throw 'No se encontró Python después de instalarlo. Puedes elegirlo manualmente.' }
     }

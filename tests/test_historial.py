@@ -12,7 +12,7 @@ import historial as h
 class HistoryTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
-        self.root = Path(self.temp.name)
+        self.root = Path(self.temp.name).resolve()
         self.data = self.root / "datos"
         self.output = self.root / "sesiones"
         self.output.mkdir()
@@ -136,6 +136,33 @@ class HistoryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             h.restore_session(trash, self.data)
         self.assertTrue(self.external.is_file())
+
+    def test_restoring_audio_does_not_merge_it_into_an_unrelated_session(self):
+        folder = self.project()
+        trash = h.trash_session(folder, self.data, "audio")
+        doc = json.loads((folder / "proyecto.json").read_text(encoding="utf-8"))
+        doc["created_at"] = "2026-02-01T12:00:00"
+        h.write_metadata(folder, doc)
+        restored = h.restore_session(trash, self.data)
+        self.assertNotEqual(restored, folder)
+        self.assertFalse((folder / "audio.flac").exists())
+        self.assertTrue((restored / "audio.flac").is_file())
+
+    def test_missing_recovery_file_is_reported_without_discarding_other_files(self):
+        folder = self.project()
+        trash = h.trash_session(folder, self.data, "text")
+        (trash / "transcripcion.txt").unlink()
+        with self.assertRaises(ValueError):
+            h.restore_session(trash, self.data)
+        self.assertTrue((trash / "clase.docx").is_file())
+        self.assertFalse((folder / "clase.docx").exists())
+
+    def test_deleted_audio_is_not_silently_replaced_by_the_external_original(self):
+        folder = self.project()
+        trash = h.trash_session(folder, self.data, "audio")
+        self.assertTrue(json.loads((folder / "proyecto.json").read_text(encoding="utf-8"))["audio_removed"])
+        h.restore_session(trash, self.data)
+        self.assertFalse(json.loads((folder / "proyecto.json").read_text(encoding="utf-8"))["audio_removed"])
 
     def test_cli_writes_unicode_rows_and_terminal_state(self):
         self.project()

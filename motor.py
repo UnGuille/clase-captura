@@ -135,7 +135,7 @@ class Job:
             base = Path(self.args["output"]).expanduser().resolve()
             folder = base / (dt.datetime.now().strftime("%Y-%m-%d_%H-%M-%S_") + uuid.uuid4().hex[:6])
             folder.mkdir(parents=True, exist_ok=False)
-            atomic_text(folder / "proyecto.json", json.dumps({"schema": 1, "app": "Captura", "source": "", "created_at": dt.datetime.now().isoformat(timespec="seconds")}))
+            atomic_text(folder / "proyecto.json", json.dumps({"schema": 1, "app": "Captura", "session_id": uuid.uuid4().hex, "source": "", "created_at": dt.datetime.now().isoformat(timespec="seconds")}))
         else:
             raise ValueError("Primero graba o transcribe un archivo.")
         self.publish(project=str(folder))

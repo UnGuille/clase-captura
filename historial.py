@@ -398,9 +398,17 @@ def restore_session(folder: Path, data: Path):
     conflicts = target.exists() if kind == "session" else any((target / name).exists() for name in items)
     if target.exists() and kind != "session":
         try:
-            validate_project(target, data)
+            _, existing = validate_project(target, data)
+            if doc.get("session_id"):
+                same_session = doc["session_id"] == existing.get("session_id")
+            else:
+                same_session = doc.get("created_at") == existing.get("created_at") and doc["source"] == existing["source"]
+            if not same_session:
+                conflicts = True
         except (ValueError, OSError):
             conflicts = True
+    if kind != "session" and any(not (folder / name).exists() or redirect(folder / name) for name in items):
+        raise ValueError("Faltan archivos de recuperación o apuntan a otra ubicación. Revisa la papelera antes de restaurar.")
     if conflicts:
         target = base.parent / ("restaurado-" + dt.datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:8])
         doc["title"] = str(doc.get("title", "Sesión"))[:140] + " (restaurada)"
@@ -423,6 +431,10 @@ def restore_session(folder: Path, data: Path):
                 if (folder / name).exists():
                     move_checked(folder / name, target / name, folder, target)
                     moved.append(name)
+            _, current = validate_project(target, data)
+            if kind == "audio":
+                current["audio_removed"] = False
+            write_metadata(target, current)
         except Exception:
             for name in reversed(moved):
                 move_checked(target / name, folder / name, target, folder)
@@ -431,10 +443,6 @@ def restore_session(folder: Path, data: Path):
                     (target / name).unlink(missing_ok=True)
                 target.rmdir()
             raise
-        _, current = validate_project(target, data)
-        if kind == "audio":
-            current["audio_removed"] = False
-        write_metadata(target, current)
         for name in ("proyecto.json", "proyecto.ini", TRASH_INFO):
             (folder / name).unlink(missing_ok=True)
         try:
