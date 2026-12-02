@@ -1,5 +1,15 @@
 # Pruebas de grabación y transcripción
 
+## Historial e instalación distribuible (2 de diciembre de 2026)
+
+- Pasaron **29 pruebas unitarias**: las 18 regresiones anteriores y 11 del historial. Se verificaron descubrimiento de 25 sesiones, migración de recientes, nombres con acentos, eliminación independiente de texto/audio, conservación de originales externos, restauración completa, conflictos sin sobrescritura, fallo parcial de movimiento y rechazo de rutas de recuperación manipuladas.
+- Todos los scripts PowerShell pasaron el análisis sintáctico; el ZIP por lista de archivos permitidos se construyó con Windows PowerShell 5.1.
+- La revisión previa a publicación cubrió los ocho commits anteriores y sus 50 objetos de contenido: no encontró archivos multimedia privados versionados ni coincidencias de los patrones de tokens y claves privadas examinados. Es una comprobación acotada, no una garantía de ausencia de todo dato sensible.
+- Se añadió CI en Windows y Linux, compilación del instalador, instalación desde cero con descarga de Python y AutoHotkey verificado, transcripción de voz sintética y recorrido de la interfaz. Su resultado verificable está en [GitHub Actions](https://github.com/UnGuille/clase-captura/actions); no se confunde la existencia del flujo con una ejecución aprobada.
+- Las pruebas de ventanas nuevas están restringidas al runner de CI. No se volvió a controlar el escritorio del usuario.
+
+La instalación limpia de CI requiere internet y usa el modelo `tiny` para reducir la descarga. No valida todos los micrófonos, versiones de drivers, aceleración CUDA ni políticas empresariales de Windows. Las pruebas anteriores con hardware se conservan abajo.
+
 ## Interfaz y preparación guiada (2 de diciembre de 2026)
 
 - Pantalla principal reducida a 400 × 304 píxeles lógicos: Grabar, Abrir archivo y siguiente acción según el estado. Se comprobó visualmente el inicio limpio, sin Cancelar ni barra de progreso cuando está inactiva, y los iconos dibujados de historial, ajustes y minimizar.

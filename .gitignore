@@ -2,6 +2,9 @@
 __pycache__/
 *.pyc
 herramientas/
+runtime/
+dist/
+build/
 grabaciones/
 proyectos/
 *.mp4
@@ -39,6 +42,9 @@ proyectos/
 *.docx
 *.log
 *.tmp
+.env
+.env.*
+!.env.example
 **/proyecto.json
 **/proyecto.ini
 **/segmentos.tsv
@@ -49,4 +55,7 @@ proyectos/
 **/revision-ia.*
 **/reconocimiento.json
 **/_captura/
+**/.papelera-captura/
+historial.json
+historial.lock
 tests/artifacts/

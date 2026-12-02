@@ -128,6 +128,7 @@ class ClaseCaptura {
         this.windows := Map(), this.sizes := Map(), this.recordButtonsVisible := false, this.needsModel := false
         this.pendingFiles := [], this.autoQueue := false, this.queueErrors := []
         this.setupJob := 0, this.setupWindow := 0, this.detailsWindow := 0, this.sessionsWindow := 0
+        this.historyTask := 0, this.historyRows := [], this.historyShown := [], this.historyLoading := false, this.historyDeleteWnd := 0
         this.coreReady := false, this.modelReady := false, this.environmentState := "unknown"
         this.pendingAction := "", this.primaryMode := "", this.homeError := false, this.failureCode := ""
         this.lastAction := "", this.lastJobDir := "", this.hovered := 0, this.recent := []
@@ -150,7 +151,7 @@ class ClaseCaptura {
             this.project := lastProject
         if FileExist(lastSource)
             this.source := lastSource
-        Loop Min(12, Integer(IniRead(this.config, "recientes", "count", "0"))) {
+        Loop Max(0, Integer(IniRead(this.config, "recientes", "count", "0"))) {
             path := IniRead(this.config, "recientes", "p" A_Index, "")
             if FileExist(path "\proyecto.ini")
                 this.recent.Push(path)
@@ -723,6 +724,10 @@ class ClaseCaptura {
     }
 
     Busy() {
+        if IsObject(this.historyTask) && this.historyTask.action != "list" {
+            this.Tell("Espera a que termine el cambio en el historial.")
+            return true
+        }
         if this.starting || IsObject(this.job) || (IsObject(this.setupJob) && this.setupJob.mode = "install") {
             this.Tell("Termina o cancela la operación actual primero.")
             return true
@@ -883,7 +888,7 @@ class ClaseCaptura {
             return
         recent := [this.project]
         for path in this.recent
-            if path != this.project && recent.Length < 12 && FileExist(path "\proyecto.ini")
+            if path != this.project && FileExist(path "\proyecto.ini")
                 recent.Push(path)
         this.recent := recent
         IniWrite(recent.Length,this.config,"recientes","count")
@@ -891,43 +896,27 @@ class ClaseCaptura {
             IniWrite(path,this.config,"recientes","p" i)
     }
 
-    ShowSessions() {
-        if IsObject(this.sessionsWindow)
-            this.DestroyGui(this.sessionsWindow)
-        g := Gui("+AlwaysOnTop +Resize +MinSize420x320 +Owner" this.main.Hwnd,"Tus sesiones · Captura")
-        this.sessionsWindow := g, this.Dark(g)
-        title := g.AddText("x16 y16 w480 h26","Tus sesiones")
-        title.SetFont("s14 bold")
-        hint := g.AddText("x16 y52 w480 h38 cAAAAAA",this.pendingFiles.Length ? this.pendingFiles.Length " archivos esperando. Puedes continuar desde la pantalla principal." : "Abre una sesión anterior con doble clic.")
-        list := g.AddListView("x16 y100 w480 h220 -Hdr -Multi Background181818 cF1F1F1",["Sesión","Estado"])
-        for path in this.recent {
-            name := IniRead(path "\proyecto.ini","estado","title","")
-            if name = ""
-                SplitPath(path,&name)
-            list.Add(,name,FileExist(path "\transcripcion.json") ? "Texto listo" : "Audio guardado")
-        }
-        if !this.recent.Length
-            hint.Text := "Aquí aparecerán tus grabaciones y transcripciones. También puedes abrir un proyecto existente."
-        list.ModifyCol(1,340),list.ModifyCol(2,120)
-        list.OnEvent("DoubleClick",(ctrl,row) => row > 0 ? this.LoadSession(this.recent[row]) : 0)
-        open := this.Button(g,"Abrir una carpeta","folder",16,338,220,36,(*) => this.OpenProject())
-        files := this.Button(g,"Ver archivos","",250,338,246,36,(*) => this.OpenFolder())
-        g.OnEvent("Size",(guiObj,mm,w,h) => (title.Move(16,16,w-32,26),hint.Move(16,52,w-32,38),list.Move(16,100,w-32,h-170),list.ModifyCol(1,Max(220,w-165)),this.MoveControl(open,16,h-54,(w-48)/2,36),this.MoveControl(files,32+(w-48)/2,h-54,(w-48)/2,36)))
-        g.OnEvent("Close",(*) => g.Hide()),g.OnEvent("Escape",(*) => g.Hide())
-        this.ThemeControls(g), g.Show("w512 h390")
-    }
+    #Include Sesiones.ahk
 
     LoadSession(path) {
         if this.Busy() || !this.CanLeaveReview()
-            return
+            return false
+        if !FileExist(path "\proyecto.ini") {
+            this.Tell("La sesión cambió de ubicación. Actualiza el historial o agrega su carpeta.")
+            return false
+        }
         this.CloseReview(),this.project := path
         this.source := IniRead(path "\proyecto.ini","estado","source","")
         if FileExist(path "\audio.flac")
             this.source := path "\audio.flac"
+        if !FileExist(this.source) || IniRead(path "\proyecto.ini","estado","audio_removed","0") = "1"
+            this.source := ""
         this.homeError := false
         if IsObject(this.sessionsWindow)
             this.sessionsWindow.Hide()
         this.RememberProject(),this.Tell("Sesión abierta."),this.ShowMain()
+        this.UpdateSourceLabel()
+        return true
     }
 
     UpdateSourceLabel() {
@@ -1263,6 +1252,8 @@ class ClaseCaptura {
                     this.StartJob("inspect")
                 else if action = "prepare_notes"
                     this.ShowPreparation(true)
+                else if action = "history"
+                    this.ShowSessions()
             }
         }
         this.RefreshHome()
@@ -1323,6 +1314,7 @@ class ClaseCaptura {
     }
 
     Poll() {
+        this.PollHistory()
         MouseGetPos(&mx,&my,&mw,&mc,2)
         if mc != this.hovered
             this.Hover(0,0,0,mc)
@@ -1940,6 +1932,10 @@ class ClaseCaptura {
     }
 
     Salir() {
+        if IsObject(this.historyTask) && this.historyTask.action != "list" {
+            this.Tell("El historial está guardando un cambio. Espera un momento y vuelve a pulsar Salir.")
+            return
+        }
         if IsObject(this.setupJob) {
             this.CancelPreparation()
             this.Tell("Espera a que termine el paso actual y vuelve a pulsar Salir.")
@@ -1958,6 +1954,8 @@ class ClaseCaptura {
     }
 
     OnExit(*) {
+        if IsObject(this.historyTask)
+            try FileOpen(this.historyTask.dir "\cancelar","w").Close()
         try this.SaveSizes()
         try IniWrite(this.project,this.config,"sesion","project")
         try IniWrite(this.source,this.config,"sesion","source")

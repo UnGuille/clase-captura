@@ -1,0 +1,57 @@
+name: Verificar Captura
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  tests:
+    name: Pruebas · ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Regresiones sin dependencias ni modelos
+        run: python -m unittest discover -s tests -p "test_*.py" -v
+  windows:
+    name: Instalador e instalación desde cero
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preparar compilador de instaladores
+        shell: powershell
+        run: |
+          if (-not (Test-Path 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe')) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'No se instaló Inno Setup.' }
+          }
+      - name: Crear instalador, ZIP y sumas SHA-256
+        shell: powershell
+        run: .\tools\build_release.ps1
+      - name: Probar instalación, descarga verificada, transcripción e interfaz
+        shell: powershell
+        run: |
+          $setup = (Get-ChildItem -LiteralPath .\dist -Filter '*Setup-x64.exe').FullName
+          .\tests\instalacion_limpia.ps1 -Instalador $setup
+      - name: Conservar instalador comprobado
+        uses: actions/upload-artifact@v4
+        with:
+          name: captura-windows
+          path: dist/*
+          if-no-files-found: error
+      - name: Resultados de las muestras sintéticas
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: comprobaciones-windows
+          path: tests/artifacts/
+          if-no-files-found: ignore

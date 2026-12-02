@@ -1,0 +1,64 @@
+﻿#Requires AutoHotkey v2.0
+; Sólo en el escritorio desechable del runner de GitHub. Nunca en el del usuario.
+if EnvGet("CI") != "true" || EnvGet("CLASE_CAPTURA_DATA") = ""
+    ExitApp(2)
+OnError(SmokeError)
+SetTimer(SmokeRun,-800)
+#Include %A_ScriptDir%\ClaseCaptura.ahk
+
+SmokeError(err,mode) {
+    FileAppend(err.Message "`n" err.Stack "`n",EnvGet("CLASE_CAPTURA_DATA") "\smoke-error.txt","UTF-8")
+    ExitApp(1)
+}
+
+SmokeAssert(condition,text) {
+    if !condition
+        throw Error(text)
+}
+
+SmokeWait(app) {
+    began := A_TickCount
+    while IsObject(app.historyTask) {
+        Sleep(100)
+        app.PollHistory()
+        SmokeAssert(A_TickCount-began < 30000,"El historial no terminó.")
+    }
+    SmokeAssert(!FileExist(app.data "\smoke-error.txt"),"Error asíncrono.")
+}
+
+SmokeRun() {
+    global Captura
+    app := Captura
+    SmokeAssert(IsObject(app),"No se creó la aplicación.")
+    if IsObject(app.setupJob) {
+        SetTimer(SmokeRun,-400)
+        return
+    }
+    app.cfg["output"] := app.data "\sesiones"
+    app.ShowMain(true)
+    app.ShowSessions(),SmokeWait(app)
+    SmokeAssert(app.historyShown.Length = 20,"El historial debe incluir más de doce sesiones.")
+    app.sessionsWindow.Show("w760 h540"),Sleep(100)
+    app.historySearch.Value := "Cliente 05",app.FilterHistory()
+    SmokeAssert(app.historyShown.Length = 1,"Búsqueda incorrecta.")
+    item := app.HistoryCurrent()
+    app.StartHistory("rename",item.path,"Requisitos del cliente"),SmokeWait(app)
+    app.historySearch.Value := "Requisitos",app.FilterHistory()
+    SmokeAssert(app.historyShown.Length = 1,"No se pudo renombrar.")
+    app.HistoryDelete(),SmokeAssert(IsObject(app.historyDeleteWnd),"No se abrió la selección de eliminación.")
+    app.CloseHistoryDelete()
+    app.StartHistory("trash_audio",item.path),SmokeWait(app)
+    SmokeAssert(!FileExist(item.path "\audio.flac") && FileExist(item.path "\transcripcion.txt"),"Eliminar audio debe conservar texto.")
+    app.historyFilter.Choose(4),app.FilterHistory()
+    SmokeAssert(app.historyShown.Length = 1,"Falta audio en la papelera.")
+    app.HistoryOpen(),SmokeWait(app)
+    SmokeAssert(FileExist(item.path "\audio.flac"),"No se restauró el audio.")
+    app.historySearch.Value := "",app.historyFilter.Choose(1),app.FilterHistory()
+    SmokeAssert(app.historyShown.Length = 20,"No se conservaron las sesiones.")
+    app.HistoryOpen(),SmokeAssert(IsObject(app.review),"No se abrió el editor desde el historial.")
+    app.CloseReview()
+    app.OpenSettings(),app.settings.Hide()
+    app.Plegar(),app.ShowMain(true),app.ShowSessions(),SmokeWait(app)
+    FileAppend("OK: inicio, historial, búsqueda, nombre, eliminación de audio, restauración, editor, ajustes y plegado.",app.data "\smoke-ok.txt","UTF-8")
+    ExitApp(0)
+}

@@ -135,10 +135,16 @@ class Job:
             base = Path(self.args["output"]).expanduser().resolve()
             folder = base / (dt.datetime.now().strftime("%Y-%m-%d_%H-%M-%S_") + uuid.uuid4().hex[:6])
             folder.mkdir(parents=True, exist_ok=False)
-            atomic_text(folder / "proyecto.json", json.dumps({"schema": 1, "source": ""}))
+            atomic_text(folder / "proyecto.json", json.dumps({"schema": 1, "app": "Captura", "source": "", "created_at": dt.datetime.now().isoformat(timespec="seconds")}))
         else:
             raise ValueError("Primero graba o transcribe un archivo.")
         self.publish(project=str(folder))
+        try:
+            import historial
+            historial.remember(DATA, folder)
+        except (OSError, ValueError):
+            # El índice es reconstruible: un fallo del catálogo no interrumpe el audio.
+            pass
         return folder
 
 
@@ -836,7 +842,14 @@ def mark_notes_stale(folder: Path):
 def preview(job: Job):
     import winsound
     folder = job.project()
-    source = json.loads((folder / "proyecto.json").read_text(encoding="utf-8"))["source"]
+    source = folder / "audio.flac"
+    if not source.is_file():
+        doc = json.loads((folder / "proyecto.json").read_text(encoding="utf-8"))
+        if doc.get("audio_removed"):
+            raise ValueError("El audio se envió a la Papelera de Captura. Restáuralo desde Historial → Papelera para escucharlo.")
+        source = Path(doc["source"])
+    if not source.is_file():
+        raise ValueError("No se encuentra el audio. Si lo eliminaste, puedes restaurarlo desde Historial → Papelera.")
     path = job.directory / "escucha.wav"
     run_ffmpeg(job, ["-ss", str(max(0, float(job.args.get("start", "0")))), "-i", source, "-t", "15", "-vn", "-ac", "2", "-ar", "44100", "-c:a", "pcm_s16le", str(path)], "Preparar escucha")
     try:
@@ -847,6 +860,7 @@ def preview(job: Job):
             time.sleep(.15)
     finally:
         winsound.PlaySound(None, 0)
+        path.unlink(missing_ok=True)
     job.publish(state="done", message="Escucha terminada.", progress=100)
 
 

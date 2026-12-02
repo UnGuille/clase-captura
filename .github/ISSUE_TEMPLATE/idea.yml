@@ -1,0 +1,15 @@
+name: Proponer una mejora
+description: Explica una necesidad concreta.
+title: '[Idea] '
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: ¿Qué necesitas hacer y qué te lo impide?
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Comportamiento que te ayudaría

@@ -136,7 +136,8 @@ try {
         Publish-State 'working' 'downloading_python' 'Descargando Python desde su sitio oficial…' 10
         $installer=Download-Signed 'https://www.python.org/ftp/python/3.12.10/python-3.12.10-amd64.exe' 'PythonSetup.exe' 'O=Python Software Foundation'
         Publish-State 'working' 'installing_python' 'Instalando Python sólo para tu usuario…' 20
-        $result=Invoke-Native $installer @('/quiet','InstallAllUsers=0','Include_launcher=0','Include_test=0','PrependPath=0','Shortcuts=0')
+        $pythonTarget = Join-Path $env:LOCALAPPDATA 'Programs\Python\Python312'
+        $result=Invoke-Native $installer @('/quiet','InstallAllUsers=0',('TargetDir=' + $pythonTarget),'Include_launcher=0','Include_test=0','PrependPath=0','Shortcuts=0')
         if ($result.ExitCode -ne 0 -and $result.ExitCode -ne 3010) { throw 'No se pudo instalar Python. Revisa los detalles o elige una instalación que ya tengas.' }
         Remove-Item -LiteralPath $installer -ErrorAction SilentlyContinue
         $pythonExe=Find-Python

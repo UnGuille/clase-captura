@@ -1,0 +1,30 @@
+name: Informar un error
+description: Ayuda a reproducir y corregir un fallo sin compartir datos privados.
+title: '[Error] '
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Versión de Captura y Windows
+      placeholder: Captura 0.1.0, Windows 11 de 64 bits
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Pasos para reproducir
+      description: Usa ejemplos ficticios. No adjuntes grabaciones o transcripciones de clientes.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Resultado esperado y resultado obtenido
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Mensaje de error
+      description: Copia sólo el detalle necesario, quitando nombres, rutas personales y datos privados.

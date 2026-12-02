@@ -1,0 +1,53 @@
+# Arquitectura
+
+Captura es una aplicación de escritorio para Windows. La interfaz en AutoHotkey permanece disponible mientras procesos Python separados graban o transcriben. El historial usa sólo la biblioteca estándar, por lo que no carga el reconocedor para buscar o renombrar una sesión.
+
+```mermaid
+flowchart LR
+  A[Micrófono flotante · AutoHotkey] -->|Petición INI| B[Motor · Python]
+  A -->|Catálogo asíncrono| C[Historial · Python stdlib]
+  B --> D[WASAPI / FFmpeg]
+  D --> E[Audio local mono 16 kHz]
+  E --> F[faster-whisper · CPU / NVIDIA]
+  F --> G[TXT · SRT · JSON · Markdown · DOCX]
+  B -. Opcional .-> H[Ollama local]
+  C --> I[Sesiones y papelera recuperable]
+  B -->|Estado y latido| A
+```
+
+## Decisiones de diseño
+
+| Decisión | Motivo y coste |
+|---|---|
+| Procesos separados y estado INI atómico | Evita bloquear la interfaz; exige coordinar cancelación, errores y latidos. |
+| Audio normalizado antes de inferencia | Separa lectura multimedia de Whisper y permite reintentar en CPU. Requiere espacio temporal. |
+| Catálogo reconstruible desde las sesiones | Recupera proyectos antiguos sin un límite de doce. Buscar carpetas grandes puede tardar. |
+| Papelera por carpeta de sesiones | Permite movimientos dentro del mismo volumen y restauración sin sobrescrituras. No libera espacio hasta el borrado definitivo. |
+| Revisión IA como propuesta | El usuario compara y acepta. Se conserva el texto inicial y se invalidan propuestas si la versión cambió. |
+| DOCX con ZIP/XML estándar | Evita cargar bibliotecas nativas sólo para exportar. La maquetación es deliberadamente sencilla. |
+| Empaquetado por lista de permitidos | Excluye medios, modelos, entornos y credenciales aunque existan en el checkout. |
+
+## Módulos
+
+- `ClaseCaptura.ahk`: ventanas, atajos, estado y coordinación del motor.
+- `Sesiones.ahk`: búsqueda y gestión visual del historial, con el tema de la aplicación.
+- `motor.py`: captura, transcripción, edición, exportación y Ollama.
+- `historial.py`: descubrimiento, migración de recientes, renombrado, papelera y restauración.
+- `preparar.py` / `Instalar.ps1`: diagnóstico e instalación de dependencias.
+- `Iniciar.ps1` / `runtime.json`: arranque con AutoHotkey existente o descarga oficial verificada.
+- `packaging/` / `tools/`: instalador y construcción de paquetes.
+- `.github/workflows/`: regresiones, instalación limpia y publicación de versiones verificadas.
+
+## Persistencia y errores
+
+Cada sesión contiene `proyecto.json` y `proyecto.ini`. Los nombres visibles cambian en esos metadatos, sin renombrar archivos del usuario. El catálogo está en `%LOCALAPPDATA%\ClaseCaptura\historial.json`; se reconstruye a partir de sus raíces, preferencias y trabajos anteriores.
+
+Las mutaciones del historial se bloquean durante una grabación o trabajo del motor. Se comprueban las rutas antes de mover archivos y se rechazan enlaces que redirigen los elementos administrados. Una restauración con conflicto crea otra sesión, sin sobrescribir la existente.
+
+La interfaz renueva un latido; el motor puede cancelar y guardar parciales si deja de recibirlo. La sustitución de archivos reintenta bloqueos breves de Windows. No equivale a una transacción de disco frente a un apagón: conserva el audio fuente y revisa los archivos parciales tras una interrupción.
+
+## Pruebas y límites
+
+Las pruebas unitarias cubren persistencia, fallos de acceso, revisión IA, exportación, filtrado y operaciones independientes del historial. CI compila el instalador e instala en un directorio temporal del runner, descarga el runtime verificado, prepara Python y un modelo pequeño, transcribe voz sintética y ejecuta recorridos de ventanas en ese escritorio desechable.
+
+Windows Server de CI no demuestra compatibilidad con todos los micrófonos, drivers, políticas corporativas ni hardware de Windows 10/11. Las pruebas reales de WASAPI y grabación se documentan aparte en [PRUEBAS.md](../PRUEBAS.md). No hay transcripción en vivo ni diarización.

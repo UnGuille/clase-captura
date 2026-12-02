@@ -1,0 +1,26 @@
+name: Publicar versión
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  verificar:
+    uses: ./.github/workflows/ci.yml
+  publicar:
+    needs: verificar
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: captura-windows
+          path: dist
+      - name: Comprobar versión y publicar los paquetes verificados
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "v$(tr -d '\r\n' < VERSION)" = "$GITHUB_REF_NAME"
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "Captura $GITHUB_REF_NAME" --notes-file docs/RELEASE.md
