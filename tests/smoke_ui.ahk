@@ -17,6 +17,7 @@ SmokeAssert(condition,text) {
 }
 
 SmokeWait(app) {
+    task := app.historyTask
     began := A_TickCount
     while IsObject(app.historyTask) {
         Sleep(100)
@@ -24,6 +25,8 @@ SmokeWait(app) {
         SmokeAssert(A_TickCount-began < 30000,"El historial no terminó.")
     }
     SmokeAssert(!FileExist(app.data "\smoke-error.txt"),"Error asíncrono.")
+    if IsObject(task)
+        SmokeAssert(IniRead(task.dir "\estado.ini","estado","state","") = "done",app.historyStatus.Text)
 }
 
 SmokeRun() {
@@ -42,9 +45,11 @@ SmokeRun() {
     app.historySearch.Value := "Cliente 05",app.FilterHistory()
     SmokeAssert(app.historyShown.Length = 1,"Búsqueda incorrecta.")
     item := app.HistoryCurrent()
-    app.StartHistory("rename",item.path,"Requisitos del cliente"),SmokeWait(app)
+    SmokeAssert(app.StartHistory("rename",item.path,"Requisitos del cliente"),"No se inició el cambio de nombre: " app.lastMessage)
+    SmokeWait(app)
+    SmokeAssert(IniRead(item.path "\proyecto.ini","estado","title","") = "Requisitos del cliente","Nombre no guardado: " app.historyStatus.Text)
     app.historySearch.Value := "Requisitos",app.FilterHistory()
-    SmokeAssert(app.historyShown.Length = 1,"No se pudo renombrar.")
+    SmokeAssert(app.historyShown.Length = 1,"Nombre guardado, pero no se encontró en la búsqueda: " app.historyStatus.Text " · " app.historyRows.Length " sesiones")
     app.HistoryDelete(),SmokeAssert(IsObject(app.historyDeleteWnd),"No se abrió la selección de eliminación.")
     app.CloseHistoryDelete()
     app.StartHistory("trash_audio",item.path),SmokeWait(app)

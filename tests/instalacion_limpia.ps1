@@ -40,7 +40,13 @@ $engine = Join-Path $appFolder 'runtime\AutoHotkey64.exe'
 $ui = Start-Process -FilePath $engine -ArgumentList ('/ErrorStdOut "' + $uiScript + '"') -WorkingDirectory $appFolder -WindowStyle Hidden -PassThru -RedirectStandardError (Join-Path $testRoot 'ahk-error.txt') -RedirectStandardOutput (Join-Path $testRoot 'ahk-salida.txt')
 if (-not $ui.WaitForExit(120000)) { Stop-Process -Id $ui.Id; throw 'La prueba de interfaz superó dos minutos.' }
 if ($ui.ExitCode -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $env:CLASE_CAPTURA_DATA 'smoke-ok.txt'))) {
-    Get-ChildItem -LiteralPath $testRoot -Recurse -File | Where-Object { $_.Name -match 'error|salida' } | ForEach-Object { Get-Content -LiteralPath $_.FullName }
+    foreach ($path in @((Join-Path $testRoot 'ahk-error.txt'),(Join-Path $testRoot 'ahk-salida.txt'),(Join-Path $env:CLASE_CAPTURA_DATA 'smoke-error.txt'))) {
+        if (Test-Path -LiteralPath $path) { Get-Content -LiteralPath $path -TotalCount 60 }
+    }
+    $historyLogs = Join-Path $env:CLASE_CAPTURA_DATA 'historial-trabajos'
+    if (Test-Path -LiteralPath $historyLogs) {
+        Get-ChildItem -LiteralPath $historyLogs -Recurse -File | Where-Object { $_.Name -in @('estado.ini','error.log','peticion.ini') } | ForEach-Object { Get-Content -LiteralPath $_.FullName -TotalCount 45 }
+    }
     throw 'Falló la prueba de interfaz de AutoHotkey.'
 }
 Write-Output ('INSTALACIÓN LIMPIA OK: ' + $testRoot)
