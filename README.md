@@ -51,11 +51,12 @@ La interfaz está escrita en **AutoHotkey v2**, el motor y catálogo en **Python
 ```powershell
 git clone https://github.com/UnGuille/clase-captura.git
 cd clase-captura
+python -m pip install -r requirements.txt
 python -m unittest discover -s tests -p "test_*.py" -v
 .\Iniciar.cmd
 ```
 
-La suite unitaria usa la biblioteca estándar y datos sintéticos; no necesita descargar modelos. La aplicación prepara las dependencias desde su interfaz. Para construir los paquetes en Windows, instala Inno Setup 6 y ejecuta `powershell.exe -NoProfile -File .\tools\build_release.ps1`.
+La suite unitaria usa datos sintéticos y las dependencias de `requirements.txt`; no necesita descargar modelos. El catálogo del historial usa sólo la biblioteca estándar. La aplicación prepara las dependencias desde su interfaz. Para construir los paquetes en Windows, instala Inno Setup 6 y ejecuta `powershell.exe -NoProfile -File .\tools\build_release.ps1`.
 
 Este proyecto incluye gestión de errores y cancelación, escritura atómica, catálogo reconstruible, restauración sin sobrescrituras, revisión IA con control de versiones y un empaquetado por lista de archivos permitidos. [Decisiones y estructura](docs/ARQUITECTURA.md).
 

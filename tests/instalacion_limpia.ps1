@@ -22,7 +22,10 @@ $previousPath = $env:PATH
 $env:PATH = (Join-Path $env:WINDIR 'System32') + ';' + $env:WINDIR
 try {
     & $shell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $appFolder 'Instalar.ps1') -PermitirInstalarPython -Modelo tiny -ModelosDir $env:CLASE_CAPTURA_MODELS -EstadoDir (Join-Path $testRoot 'preparacion')
-    if ($LASTEXITCODE -ne 0) { throw 'Falló la preparación desde cero (Python, dependencias y voz).' }
+    if ($LASTEXITCODE -ne 0) {
+        Get-Content -LiteralPath (Join-Path $testRoot 'preparacion\error.log') -ErrorAction SilentlyContinue
+        throw 'Falló la preparación desde cero (Python, dependencias y voz).'
+    }
 } finally { $env:PATH = $previousPath }
 $python = Join-Path $appFolder '.venv\Scripts\python.exe'
 & $python (Join-Path $PSScriptRoot 'smoke_motor.py') --app $appFolder --work (Join-Path $testRoot 'medios') --models $env:CLASE_CAPTURA_MODELS
@@ -32,6 +35,7 @@ if ($LASTEXITCODE -ne 0) { throw 'No se pudieron generar las sesiones ficticias.
 # El smoke incluye la copia instalada, nunca un script ajeno al paquete.
 $uiScript = Join-Path $appFolder '__smoke_ui.ahk'
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'smoke_ui.ahk') -Destination $uiScript
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'capturar_ventana_ci.ps1') -Destination (Join-Path $appFolder '__capturar_ci.ps1')
 $engine = Join-Path $appFolder 'runtime\AutoHotkey64.exe'
 $ui = Start-Process -FilePath $engine -ArgumentList ('/ErrorStdOut "' + $uiScript + '"') -WorkingDirectory $appFolder -WindowStyle Hidden -PassThru -RedirectStandardError (Join-Path $testRoot 'ahk-error.txt') -RedirectStandardOutput (Join-Path $testRoot 'ahk-salida.txt')
 if (-not $ui.WaitForExit(120000)) { Stop-Process -Id $ui.Id; throw 'La prueba de interfaz superó dos minutos.' }
@@ -45,3 +49,4 @@ $reportFolder = Join-Path $repository 'tests\artifacts\instalacion'
 [void][IO.Directory]::CreateDirectory($reportFolder)
 Copy-Item -LiteralPath (Join-Path $env:CLASE_CAPTURA_DATA 'smoke-ok.txt') -Destination $reportFolder
 Copy-Item -LiteralPath (Join-Path $testRoot 'medios\resultado.json') -Destination $reportFolder
+foreach ($name in @('panel.png','historial.png')) { Copy-Item -LiteralPath (Join-Path $env:CLASE_CAPTURA_DATA $name) -Destination $reportFolder }

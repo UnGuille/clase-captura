@@ -59,6 +59,12 @@ SmokeRun() {
     app.CloseReview()
     app.OpenSettings(),app.settings.Hide()
     app.Plegar(),app.ShowMain(true),app.ShowSessions(),SmokeWait(app)
+    ; Imágenes sólo de ventanas propias y con los datos ficticios anteriores.
+    for pair in [[app.main,"panel"],[app.sessionsWindow,"historial"]] {
+        pair[1].Show(),Sleep(200)
+        command := 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' A_ScriptDir '\__capturar_ci.ps1" -Handle ' pair[1].Hwnd ' -Destino "' app.data '\' pair[2] '.png"'
+        SmokeAssert(RunWait(command,A_ScriptDir,"Hide") = 0,"No se pudo crear la imagen de " pair[2])
+    }
     FileAppend("OK: inicio, historial, búsqueda, nombre, eliminación de audio, restauración, editor, ajustes y plegado.",app.data "\smoke-ok.txt","UTF-8")
     ExitApp(0)
 }
