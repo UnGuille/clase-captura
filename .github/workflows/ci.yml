@@ -54,6 +54,8 @@ jobs:
           $setup = Join-Path (Get-Location).Path ("dist\Captura-$version-Setup-x64.exe")
           .\tests\instalacion_limpia.ps1 -Instalador $setup
       - name: Probar actualización real y conservación de datos
+        env:
+          CAPTURA_CI_GITHUB_TOKEN: ${{ github.token }}
         shell: powershell
         run: .\tests\probar_actualizacion_real.ps1
       - name: Conservar instalador comprobado

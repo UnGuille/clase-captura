@@ -10,6 +10,6 @@ Captura 0.2.0 añade actualizaciones automáticas y un selector de grabación pa
 
 Se mantienen el instalador numerado, el ZIP portable y SHA256SUMS. El alias Captura-Setup-x64.exe permite compartir un enlace fijo a la última edición. El instalador no tiene firma comercial; no desactives las protecciones de Windows para usar archivos bloqueados.
 
-Validación: 33 regresiones Python, 19 comprobaciones del actualizador, instalación limpia, transcripción de voz sintética, captura real de una ventana propia con dos audios sintéticos, guardas de tareas/edición y actualización real con conservación de datos en un runner desechable. No se probaron llamadas reales en esas plataformas ni todas las combinaciones de hardware.
+Validación: 33 regresiones Python, 21 comprobaciones del actualizador, instalación limpia, transcripción de voz sintética, captura real de una ventana propia con dos audios sintéticos, guardas de tareas/edición y actualización real con conservación de datos en un runner desechable. No se probaron llamadas reales en esas plataformas ni todas las combinaciones de hardware.
 
 [Guía de instalación y ayuda con IA](https://github.com/UnGuille/clase-captura/blob/main/docs/INSTALAR.md).

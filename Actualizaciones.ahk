@@ -101,6 +101,8 @@
             if !ProcessExist(task.pid) {
                 state := IniRead(path,"estado","state","error")
                 this.updateJob := 0
+                if state = "deferred"
+                    IniWrite(DateAdd(A_Now,-23,"Hours"),this.config,"actualizaciones","ultima_busqueda")
                 if state = "ready"
                     this.updateReady := task.dir
                 else if state != "error"

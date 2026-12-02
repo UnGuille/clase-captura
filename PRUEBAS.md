@@ -4,7 +4,7 @@
 
 [La comprobación completa de esta versión pasó en CI](https://github.com/UnGuille/clase-captura/actions/runs/46993014745).
 
-- **33 regresiones Python** en Windows/Linux y **19 comprobaciones PowerShell**: versiones numéricas, origen de assets, releases preliminares, digests, manifiestos ambiguos, instaladores alterados, carpeta de destino y protección del checkout de Git.
+- **33 regresiones Python** en Windows/Linux y **21 comprobaciones PowerShell**: versiones numéricas, origen de assets, releases preliminares, digests, manifiestos ambiguos, instaladores alterados, carpeta de destino y protección del checkout de Git.
 - Instalación limpia desde el EXE, preparación de Python/modelo y transcripción real de voz sintética con exportaciones.
 - Captura real de una tarjeta propia con contador cambiante en el escritorio del runner. Se verificaron fotogramas, colores, cambios entre imágenes, MP4 con video/audio y transcripción posterior. Las dos pistas son **sintéticas**; este caso no valida hardware WASAPI.
 - El selector de reunión se comprobó con pantalla, sonido y micrófono combinados y por separado; se impidió comenzar sin ninguna fuente. Se comprobaron los bloqueos de actualización con grabación, ajustes o texto pendientes.

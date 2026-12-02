@@ -22,6 +22,21 @@ $fixture=@{draft=$false;prerelease=$false;tag_name='v0.2.0';assets=@(
 $validated=Get-CapturaRelease $fixture
 Assert-UpdateTest ($validated.version -eq '0.2.0') 'Release estable con origen y digest válidos'
 Assert-UpdateTest ((Get-CapturaVersion '0.10.0') -gt (Get-CapturaVersion '0.9.9')) 'Comparación numérica de versiones'
+$savedCI=$env:CI
+$savedActions=$env:GITHUB_ACTIONS
+$savedToken=$env:CAPTURA_CI_GITHUB_TOKEN
+try {
+    $env:CI='true'
+    $env:GITHUB_ACTIONS=$null
+    $env:CAPTURA_CI_GITHUB_TOKEN='fixture-token-no-real'
+    Assert-UpdateTest (-not (Get-CapturaApiHeaders).ContainsKey('Authorization')) 'La aplicación normal no utiliza credenciales'
+    $env:GITHUB_ACTIONS='true'
+    Assert-UpdateTest ((Get-CapturaApiHeaders)['Authorization'] -eq 'Bearer fixture-token-no-real') 'CI usa su credencial sólo en la consulta de metadatos'
+} finally {
+    $env:CI=$savedCI
+    $env:GITHUB_ACTIONS=$savedActions
+    $env:CAPTURA_CI_GITHUB_TOKEN=$savedToken
+}
 foreach ($value in @('../1','1.2','1.2.3.4','v1.2.3','01.2.3')) {
     Assert-UpdateReject { Get-CapturaVersion $value } ('Versión inválida '+$value)
 }

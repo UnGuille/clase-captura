@@ -10,6 +10,15 @@ function Get-CapturaVersion([string]$Text) {
     if ($text -cnotmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') { throw 'La versión publicada no tiene un formato válido.' }
     return [version]$text
 }
+function Get-CapturaApiHeaders {
+    $headers=@{'User-Agent'='Captura-Updater';'Accept'='application/vnd.github+json'}
+    # Sólo el runner utiliza su credencial efímera de lectura. Nunca se guarda
+    # en archivos ni se envía a los servidores de descarga del instalador.
+    if ($env:CI -eq 'true' -and $env:GITHUB_ACTIONS -eq 'true' -and $env:CAPTURA_CI_GITHUB_TOKEN) {
+        $headers['Authorization']='Bearer '+$env:CAPTURA_CI_GITHUB_TOKEN
+    }
+    return $headers
+}
 function Get-CapturaRelease($Release) {
     if ($Release.draft -or $Release.prerelease -or $Release.tag_name -cnotmatch '^v\d+\.\d+\.\d+$') { throw 'Sólo se instalan versiones estables de Captura.' }
     $number=$Release.tag_name.Substring(1)
@@ -94,7 +103,8 @@ try {
     if ($Action -eq 'Check') {
         Publish-CapturaUpdate 'checking' 'Buscando una versión nueva…'
         $current=Get-CapturaVersion ([IO.File]::ReadAllText((Join-Path $AppDir 'VERSION')))
-        $release=Invoke-RestMethod -Uri 'https://api.github.com/repos/UnGuille/clase-captura/releases/latest' -Headers @{'User-Agent'='Captura-Updater';'Accept'='application/vnd.github+json'} -TimeoutSec 25
+        $apiHeaders=Get-CapturaApiHeaders
+        $release=Invoke-RestMethod -Uri 'https://api.github.com/repos/UnGuille/clase-captura/releases/latest' -Headers $apiHeaders -TimeoutSec 25
         $package=Get-CapturaRelease $release
         if ((Get-CapturaVersion $package.version) -le $current) { Publish-CapturaUpdate 'current' 'Tienes la versión más reciente.' $current.ToString(3); exit 0 }
         Publish-CapturaUpdate 'downloading' ('Descargando Captura '+$package.version+'…') $package.version
@@ -140,6 +150,11 @@ try {
     }
 } catch {
     $_ | Out-String | Set-Content -LiteralPath (Join-Path $EstadoDir 'error.log') -Encoding UTF8
+    $httpStatus=[int]$_.Exception.Response.StatusCode
+    if ($Action -eq 'Check' -and $httpStatus -in @(403,429)) {
+        Publish-CapturaUpdate 'deferred' 'GitHub limitó temporalmente las consultas. Volveremos a intentarlo más tarde; puedes seguir usando Captura.'
+        exit 0
+    }
     Publish-CapturaUpdate 'error' ('No se pudo actualizar. '+$_.Exception.Message)
     if ($Action -eq 'Apply' -and -not $NoReiniciar -and -not $restart -and $ParentId -gt 0) {
         try {
