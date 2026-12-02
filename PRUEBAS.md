@@ -2,7 +2,7 @@
 
 ## Actualización automática y selector de reunión — 0.2.0
 
-[La primera comprobación completa de esta versión pasó en CI](https://github.com/UnGuille/clase-captura/actions/runs/46990106953).
+[La comprobación completa de esta versión pasó en CI](https://github.com/UnGuille/clase-captura/actions/runs/46993014745).
 
 - **33 regresiones Python** en Windows/Linux y **19 comprobaciones PowerShell**: versiones numéricas, origen de assets, releases preliminares, digests, manifiestos ambiguos, instaladores alterados, carpeta de destino y protección del checkout de Git.
 - Instalación limpia desde el EXE, preparación de Python/modelo y transcripción real de voz sintética con exportaciones.

@@ -25,7 +25,7 @@ No necesita tus claves de API: el reconocimiento se ejecuta en tu equipo.
 
 ## Actualizaciones
 
-Si vienes de 0.1.x, instala una vez 0.2.0 o posterior. Desde ahí, la app comprueba versiones nuevas cada día y las descarga en segundo plano. Se instala al quedar plegada y libre, con la cola vacía y los cambios guardados, y vuelve a abrir el micrófono. Puedes desactivar esta opción o instalar manualmente desde **Ajustes → Más → Actualizaciones**.
+Si vienes de 0.1.x, cierra Captura e instala una vez 0.2.0 o posterior. Abre la edición instalada desde Inicio. Desde ahí, la app comprueba versiones nuevas cada día y las descarga en segundo plano. Se instala al quedar plegada y libre, con la cola vacía y los cambios guardados, y vuelve a abrir el micrófono. Puedes desactivar esta opción o instalar manualmente desde **Ajustes → Más → Actualizaciones**.
 
 Si usas directamente el checkout de Git, actualiza ese código con Git; no se sobrescribe automáticamente. Instalar Captura no borra tu repositorio.
 

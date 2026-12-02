@@ -44,6 +44,15 @@ El micrófono se puede arrastrar y plegar sin interrumpir tareas. El panel, el e
 
 ![Historial: buscar, abrir, renombrar y eliminar por separado](docs/images/historial.png)
 
+<details>
+<summary>Ver las opciones de grabación y actualizaciones</summary>
+
+![Pantalla, sonido de la reunión y micrófono](docs/images/grabacion.png)
+
+![Control de actualizaciones automáticas](docs/images/actualizaciones.png)
+
+</details>
+
 ## Privacidad y límites
 
 El audio y el texto se procesan en tu equipo; no hay claves de API. Los modelos y componentes se descargan de sus distribuidores. Tus carpetas podrían estar sincronizadas por Windows/OneDrive: elige una ubicación local si lo necesitas.
