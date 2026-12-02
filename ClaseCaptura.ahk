@@ -140,11 +140,12 @@ class ClaseCaptura {
         this.pendingAction := "", this.primaryMode := "", this.homeError := false, this.failureCode := ""
         this.lastAction := "", this.lastJobDir := "", this.hovered := 0, this.recent := []
         this.settingsPage := "Audio", this.prepareNotes := false
+        this.recordingWindow := 0,this.settingsDirty := false
         this.lastMessage := "Graba una reunión o arrastra aquí un archivo."
         this.cfg := Map("output", A_MyDocuments "\Clase Captura", "model", "small", "device", "auto",
             "language", "auto", "audio", "both", "screen", "0", "fps", "20", "limit", "120",
             "mic_id", "", "system_id", "", "ollama", "", "monitor", "1", "region", "",
-            "context", "", "vocabulary", "", "anchor", "1", "vad", "1")
+            "context", "", "vocabulary", "", "anchor", "1", "vad", "1", "auto_update", "1")
         for key, value in this.cfg
             this.cfg[key] := IniRead(this.config, "ajustes", key, value)
         if IniRead(this.config, "interfaz", "audio_v2", "0") != "1" {
@@ -165,6 +166,7 @@ class ClaseCaptura {
         }
         if this.project != ""
             this.RememberProject()
+        this.InitUpdates()
         this.Build()
         this.hitTester := ObjBindMethod(this, "HitTest")
         OnMessage(0x84, this.hitTester)
@@ -216,7 +218,7 @@ class ClaseCaptura {
         this.buttons[this.historyButton.Hwnd].hint := "Tus sesiones"
         this.buttons[this.settingsButton.Hwnd].hint := "Ajustes"
         this.buttons[this.foldButton.Hwnd].hint := "Minimizar"
-        this.recordButton := this.Button(g, "Grabar", "mic", 16, 58, 178, 42, (*) => this.Grabar(), "FF0033")
+        this.recordButton := this.Button(g, "Grabar", "mic", 16, 58, 178, 42, (*) => this.OpenRecording(), "FF0033")
         this.importButton := this.Button(g, "Abrir archivo", "folder", 206, 58, 178, 42, (*) => this.Importar())
         this.fileLabel := g.AddText("x16 y122 w368 h24 +0x4000", "Captura lo importante")
         this.fileLabel.SetFont("s11 bold")
@@ -675,7 +677,9 @@ class ClaseCaptura {
         tray.Add("Traer al centro de la pantalla", (*) => this.ShowMain(true))
         tray.Add("Plegar / expandir", (*) => this.Plegar())
         tray.Add("Grabar / detener", (*) => this.Grabar())
+        tray.Add("Elegir pantalla y audio", (*) => this.OpenRecording())
         tray.Add("Ajustes", (*) => this.OpenSettings())
+        tray.Add("Actualizaciones", (*) => this.OpenUpdates())
         tray.Add("Ver estado completo", (*) => MsgBox(this.lastMessage, "Estado de Captura", "4096"))
         tray.Add("Salir", (*) => this.Salir())
         tray.Default := "Mostrar Captura"
@@ -728,13 +732,17 @@ class ClaseCaptura {
             this.review.Hide()
         if IsObject(this.aiWindow)
             this.aiWindow.Hide()
-        for panel in [this.setupWindow,this.detailsWindow,this.sessionsWindow]
+        for panel in [this.setupWindow,this.detailsWindow,this.sessionsWindow,this.updateWindow,this.recordingWindow]
             if IsObject(panel)
                 panel.Hide()
         this.ShowIcon()
     }
 
     Busy() {
+        if this.updateApplying {
+            this.Tell("La actualización está iniciándose. Captura volverá a abrirse al terminar.")
+            return true
+        }
         if IsObject(this.historyTask) && this.historyTask.action != "list" {
             this.Tell("Espera a que termine el cambio en el historial.")
             return true
@@ -768,7 +776,9 @@ class ClaseCaptura {
         action := "", label := "", footer := "En tu equipo · sin subir archivos"
         if working {
             switch this.job.action {
-                case "capture": title := "Grabando tu sesión", hint := "Puedes plegar la ventana. Al detener, se guardará el audio."
+                case "capture":
+                    title := this.cfg["screen"] = "1" ? "Grabando pantalla y sesión" : "Grabando tu sesión"
+                    hint := "Puedes plegar la ventana. Al detener, guardaremos " (this.cfg["screen"] = "1" ? "el video y el sonido elegido." : "el audio.")
                 case "transcribe": title := "Pasando tu audio a texto", hint := "Puedes seguir trabajando. Te avisaremos cuando esté listo."
                 case "notes": title := "Preparando tus notas", hint := "Estamos reuniendo los puntos importantes y los acuerdos."
                 case "polish": title := "Revisando el texto", hint := "Verás las sugerencias antes de decidir si aplicarlas."
@@ -822,6 +832,12 @@ class ClaseCaptura {
             title := "Tu archivo está listo", hint := "Pulsa Transcribir. De los videos sólo utilizaremos el audio."
             action := "transcribe", label := this.pendingFiles.Length ? "Transcribir " (this.pendingFiles.Length+1) " archivos" : "Transcribir"
         }
+        if !working && !preparing && this.project != "" && IniRead(this.project "\proyecto.ini","estado","recorded_audio","1") = "0" {
+            hint := "Video guardado sin audio. Para transcribir una reunión, activa su sonido o el micrófono al grabar."
+            action := "folder",label := "Ver archivos de la grabación"
+        }
+        if this.updateReady != "" && !this.updateDevelopment && !working && !preparing
+            footer := this.cfg["auto_update"] = "1" ? "Actualización lista · pliega para instalar" : "Actualización disponible en Ajustes"
         if this.source != "" && !working && (!preparing || this.setupJob.mode = "notes") && !this.homeError {
             name := this.project != "" ? IniRead(this.project "\proyecto.ini","estado","title","") : ""
             if name = ""
@@ -908,6 +924,8 @@ class ClaseCaptura {
     }
 
     #Include Sesiones.ahk
+    #Include Actualizaciones.ahk
+    #Include Grabacion.ahk
 
     LoadSession(path) {
         if this.Busy() || !this.CanLeaveReview()
@@ -1065,6 +1083,7 @@ class ClaseCaptura {
             return
         this.CloseReview()
         extra := Map()
+        if this.cfg["screen"] = "1" {
         try {
             index := Integer(this.cfg["monitor"])
             if index > MonitorGetCount()
@@ -1087,6 +1106,7 @@ class ClaseCaptura {
         } catch as err {
             this.Tell(err.Message)
             return
+        }
         }
         this.project := "", this.source := ""
         this.StartJob("capture", extra)
@@ -1325,6 +1345,7 @@ class ClaseCaptura {
     }
 
     Poll() {
+        this.PollUpdates()
         this.PollHistory()
         MouseGetPos(&mx,&my,&mw,&mc,2)
         if mc != this.hovered
@@ -1397,7 +1418,7 @@ class ClaseCaptura {
                     this.review.Title := "Transcripción · guardada"
             }
             if status = "done" && job.action = "inspect"
-                this.UpdateDetectedDevices()
+                this.UpdateDetectedDevices(),this.RefreshRecordingDevices()
             if job.action = "transcribe" && this.autoQueue {
                 if status != "done"
                     this.queueErrors.Push(this.source ": " message)
@@ -1529,7 +1550,8 @@ class ClaseCaptura {
         device.Choose(Map("auto",1,"cpu",2,"cuda",3).Get(this.cfg["device"],1)),this.fields["device"] := device
         this.fields["anchor"] := g.AddCheckbox("x20 y376 w500 Checked" this.cfg["anchor"],"Acercar el icono a los laterales de la pantalla")
         this.fields["vad"] := g.AddCheckbox("x20 y416 w500 Checked" this.cfg["vad"],"Filtrar silencios y reintentar si descarta demasiado")
-        g.AddText("x20 y454 w500 h44 cAAAAAA","Para música o voz difícil, prueba sin filtrar silencios. El límite sólo afecta a las grabaciones nuevas; no recorta los archivos que abres.")
+        g.AddText("x20 y454 w500 h22 cAAAAAA","Para voz difícil, prueba sin filtrar silencios.")
+        this.Button(g,"Actualizaciones","",20,484,220,30,(*) => this.OpenUpdates())
         this.CaptureSettingsPage(g,"Más",before)
 
         this.Button(g,"Revisar preparación","",20,526,208,36,(*) => this.ShowPreparation())
@@ -1541,6 +1563,13 @@ class ClaseCaptura {
         this.SelectSettingsPage(this.settingsPage)
         this.main.GetPos(&x,&y)
         this.Place(g,x,y,this.sizes["settings"].w,this.sizes["settings"].h)
+        for hwnd,control in g {
+            if control.Type = "Edit" || control.Type = "DropDownList" || control.Type = "ComboBox"
+                control.OnEvent("Change",(*) => this.settingsDirty := true)
+            else if control.Type = "CheckBox"
+                control.OnEvent("Click",(*) => this.settingsDirty := true)
+        }
+        this.settingsDirty := false
     }
 
     SettingsSnapshot(g) {
@@ -1625,6 +1654,7 @@ class ClaseCaptura {
             for key in ["mic_id","system_id"]
                 this.cfg[key] := f[key].ids[f[key].control.Value]
             this.Persist()
+            this.settingsDirty := false
             if hide
                 this.settings.Hide()
             this.Tell("Ajustes guardados.")
@@ -1685,7 +1715,18 @@ class ClaseCaptura {
     ChooseRegion() {
         if this.Busy() || !this.SaveSettings()
             return
-        this.settings.Hide(), this.main.Hide(), this.bubble.Hide()
+        selected := this.SelectCaptureRegion(this.settings)
+        if selected != "" {
+            this.cfg["region"] := selected,this.Persist()
+            this.regionLabel.Text := "Región: " selected
+        }
+    }
+
+    SelectCaptureRegion(owner) {
+        if this.Busy()
+            return ""
+        owner.Hide(), this.main.Hide(), this.bubble.Hide()
+        selected := ""
         overlay := Gui("-Caption +AlwaysOnTop +ToolWindow -DPIScale", "Seleccionar región")
         overlay.BackColor := "4B87D1"
         cancelled := false
@@ -1707,9 +1748,7 @@ class ClaseCaptura {
                 Sleep(25)
             }
             if !cancelled && IsSet(endX) && Abs(x-endX) >= 16 && Abs(y-endY) >= 16 {
-                this.cfg["region"] := Format("{},{},{},{}",Min(x,endX),Min(y,endY),Abs(x-endX),Abs(y-endY))
-                this.Persist()
-                this.regionLabel.Text := "Región: " this.cfg["region"]
+                selected := Format("{},{},{},{}",Min(x,endX),Min(y,endY),Abs(x-endX),Abs(y-endY))
             }
         } finally {
             ToolTip(), outline.Destroy(), overlay.Destroy()
@@ -1717,8 +1756,9 @@ class ClaseCaptura {
                 this.bubble.Show()
             else
                 this.main.Show()
-            this.settings.Show()
+            owner.Show()
         }
+        return selected
     }
 
     Revisar() {
@@ -1965,6 +2005,8 @@ class ClaseCaptura {
     }
 
     OnExit(*) {
+        if IsObject(this.updateJob)
+            try FileOpen(this.updateJob.dir "\cancelar","w").Close()
         for icon in [this.iconSmall,this.iconLarge]
             if icon
                 try DllCall("DestroyIcon","ptr",icon)

@@ -1,5 +1,5 @@
 ﻿[CmdletBinding()]
-param([switch]$SinInterfaz, [switch]$PrepararSolo, [switch]$ForzarRuntimeLocal)
+param([switch]$SinInterfaz, [switch]$PrepararSolo, [switch]$ForzarRuntimeLocal, [switch]$SinActualizar)
 $ErrorActionPreference = 'Stop'
 $progressForm = $null
 $progressLabel = $null
@@ -91,6 +91,7 @@ try {
     $launch.Arguments = '"' + (Join-Path $PSScriptRoot 'ClaseCaptura.ahk') + '"'
     $launch.WorkingDirectory = $PSScriptRoot
     $launch.UseShellExecute = $false
+    if ($SinActualizar) { $launch.EnvironmentVariables['CLASE_CAPTURA_SKIP_UPDATE_ONCE']='1' }
     [void][Diagnostics.Process]::Start($launch)
 } catch {
     $errorMessage = $_.Exception.Message

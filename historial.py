@@ -169,8 +169,11 @@ def session(folder: Path, data: Path, deleted=None):
     owned_audio = any((folder / name).exists() for name in audio_items(folder, doc))
     recognition = doc.get("recognition", {})
     duration = recognition.get("audio_seconds", 0) if isinstance(recognition, dict) else 0
+    state = "Texto listo" if transcript else ("Audio guardado" if owned_audio else "Sin archivos")
+    if not transcript and owned_audio and not doc.get("recorded_audio", True):
+        state = "Video sin audio"
     return {"path": str(folder), "title": title, "created": created,
-        "state": "Texto listo" if transcript else ("Audio guardado" if owned_audio else "Sin archivos"), "has_text": transcript,
+        "state": state, "has_text": transcript,
         "duration": max(0, float(duration or 0)), "deleted_id": deleted["id"] if deleted else "",
         "original_path": deleted["original_path"] if deleted else str(folder),
         "deleted_kind": deleted.get("kind", "session") if deleted else "", "owned_audio": owned_audio}

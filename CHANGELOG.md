@@ -1,5 +1,13 @@
 # Cambios
 
+## 0.2.0 — 2026-12-02
+
+- Actualizaciones automáticas de versiones estables, con verificación de origen y SHA-256, espera a que la app esté libre y protección de ediciones y checkouts de Git.
+- Panel de grabación con pantalla o región, sonido del equipo y micrófono independientes, y selección de dispositivos para reuniones.
+- Distinción de videos sin audio, conservación de nombres al transcribir y mejor información sobre lo que se guardará.
+- Enlace fijo al instalador más reciente y guía para compartir o instalar con ayuda de una IA.
+- Comprobaciones del actualizador, actualización real con conservación de datos y captura de una tarjeta propia con dos pistas de audio sintéticas en CI.
+
 ## 0.1.0 — 2026-12-02
 
 Primera distribución pública versionada de Captura.

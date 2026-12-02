@@ -156,7 +156,8 @@ def manifest(folder: Path, **updates):
     recognition = doc.get("recognition", {})
     ini_write(folder / "proyecto.ini", {"source": doc.get("source", ""), "project": str(folder), "title": doc.get("title", ""),
         "audio_seconds": recognition.get("audio_seconds", 0), "segments": recognition.get("segment_count", 0),
-        "language": recognition.get("language", ""), "review_recommended": int(bool(recognition.get("vad_retried")))})
+        "language": recognition.get("language", ""), "review_recommended": int(bool(recognition.get("vad_retried"))),
+        "recorded_audio": int(bool(doc.get("recorded_audio", True)))})
     return doc
 
 
@@ -258,7 +259,8 @@ def keep_audio(job: Job, folder: Path, pcm: Path, original: Path):
         replace_file(temporary, audio)
     finally:
         temporary.unlink(missing_ok=True)
-    manifest(folder, source=str(audio), original_source=str(original.resolve()), title=original.name)
+    existing = json.loads((folder / "proyecto.json").read_text(encoding="utf-8"))
+    manifest(folder, source=str(audio), original_source=str(original.resolve()), title=existing.get("title") or original.name)
     job.publish(source=str(audio), source_name=original.name)
 
 
@@ -354,7 +356,9 @@ def capture(job: Job):
                 if track.error:
                     raise RuntimeError("Se perdió una entrada de audio: " + track.error)
             job.publish(state="recording", message="Grabando · pulsa Detener para guardar", seconds=int(elapsed),
-                        level=max((t.level for t in tracks), default=0))
+                        level=max((t.level for t in tracks), default=0),
+                        level_system=next((t.level for t in tracks if t.kind == "system"), 0),
+                        level_mic=next((t.level for t in tracks if t.kind == "mic"), 0))
             time.sleep(.25)
     except Exception as exc:
         capture_error = exc
@@ -401,9 +405,10 @@ def capture(job: Job):
     if screen:
         command += ["-movflags", "+faststart"]
     run_ffmpeg(job, command + [str(result)], "Guardar grabación")
-    manifest(folder, source=str(result))
+    title=("Pantalla y reunión" if screen else "Grabación de audio") + " · " + dt.datetime.now().strftime("%Y-%m-%d %H:%M")
+    manifest(folder, source=str(result), title=title, recorded_audio=bool(tracks), recorded_screen=screen)
     # Se conservan las pistas originales: permiten rehacer mezcla o recuperar un fallo.
-    job.publish(state="done", message="Grabación guardada. Ya puedes transcribirla.", source=str(result), progress=100)
+    job.publish(state="done", message="Grabación guardada. Ya puedes transcribirla." if tracks else "Video guardado sin audio. No contiene una pista para transcribir.", source=str(result), progress=100)
 
 
 def timestamp(seconds: float, srt=False):

@@ -55,7 +55,9 @@ Ejecutar de nuevo el mismo archivo muestra la instancia existente sin detener su
 
 **Sólo audio por defecto**. Ajustes permite elegir equipo y micrófono, sólo equipo, sólo micrófono o sin audio. Selecciona la salida concreta que quieres capturar, por ejemplo tus auriculares; no se graban todas las salidas simultáneamente.
 
-**Grabar audio** inicia la captura y pliega el panel al micrófono. Para detener, usa Ctrl + Alt + F9, el clic derecho del micrófono o abre el panel y pulsa **Detener**. **Cancelar durante una grabación también detiene y guarda**, sin borrar lo grabado. Salir durante una tarea solicita terminarla: espera y vuelve a pulsar Salir.
+**Grabar** abre el selector de reunión: activa pantalla si quieres video MP4, el sonido de la reunión y/o tu micrófono. Puedes elegir la salida concreta usada por Teams, Google Meet o Zoom y la entrada de micrófono. **Comenzar grabación** inicia la captura y pliega el panel al micrófono. Ctrl + Alt + F9 permite grabar directamente con las últimas opciones o detener. También puedes detener desde el clic derecho del micrófono o el panel. **Cancelar durante una grabación también detiene y guarda**, sin borrar lo grabado. Salir durante una tarea solicita terminarla: espera y vuelve a pulsar Salir.
+
+El micrófono de Captura se controla independientemente del botón de silencio de la llamada. El sonido del equipo incluye lo que salga por el dispositivo seleccionado, como notificaciones. Si grabas video sin ninguna fuente de audio, la sesión se marca como **Video sin audio** y no se ofrece transcribirla. Para las reuniones se usa captura local; no es una integración oficial con los servidores de sus proveedores. [Instalación y configuración de reuniones](INSTALAR.md).
 
 En el panel expandido aparece el tiempo y un nivel combinado aproximado de audio. Si permanece en cero mientras hay voz, comprueba las fuentes antes de grabar una conferencia completa. El nivel no representa precisión de reconocimiento.
 
@@ -166,3 +168,9 @@ Busca por nombre o fecha y filtra por **Todas**, **Con texto**, **Sólo audio** 
 Los elementos van a la **Papelera de Captura**, separada de la Papelera de Windows. Cambia al filtro Papelera y pulsa **Restaurar** para recuperarlos. Si ya existe otra versión, se crea una sesión restaurada independiente, sin sobrescribirla. Los archivos siguen ocupando espacio: no se trata de borrado permanente. Desde **Ver archivos** puedes inspeccionarlos en el Explorador; tú controlas su eliminación definitiva.
 
 Los archivos externos importados y las copias/exportaciones hechas fuera del proyecto se conservan. Las operaciones de eliminación no se permiten mientras el motor está grabando, transcribiendo o guardando.
+
+## Actualizaciones automáticas
+
+Desde **Ajustes → Más → Actualizaciones** puedes activar o desactivar las búsquedas diarias, buscar ahora o instalar una versión ya preparada. Se verifica el origen de la release y su digest/SHA-256 antes de ejecutar el instalador. Si la app está grabando, procesando, tiene archivos en cola o ediciones sin guardar, la instalación espera. Al estar libre y plegada se cierra, instala en la misma carpeta y vuelve a abrir el micrófono. La conexión se usa para consultar GitHub y descargar el programa; no se envían grabaciones.
+
+Las copias con `.git` se actualizan desde Git para conservar tus cambios. Si vienes de 0.1.x, instala una vez 0.2.0 o posterior para añadir el actualizador. Las versiones anteriores no pueden actualizarse automáticamente por sí mismas.

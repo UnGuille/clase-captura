@@ -1,5 +1,18 @@
 # Pruebas de grabación y transcripción
 
+## Actualización automática y selector de reunión — 0.2.0
+
+[La comprobación completa de esta versión pasó en CI](https://github.com/UnGuille/clase-captura/actions/runs/46993014745).
+
+- **33 regresiones Python** en Windows/Linux y **21 comprobaciones PowerShell**: versiones numéricas, origen de assets, releases preliminares, digests, manifiestos ambiguos, instaladores alterados, carpeta de destino y protección del checkout de Git.
+- Instalación limpia desde el EXE, preparación de Python/modelo y transcripción real de voz sintética con exportaciones.
+- Captura real de una tarjeta propia con contador cambiante en el escritorio del runner. Se verificaron fotogramas, colores, cambios entre imágenes, MP4 con video/audio y transcripción posterior. Las dos pistas son **sintéticas**; este caso no valida hardware WASAPI.
+- El selector de reunión se comprobó con pantalla, sonido y micrófono combinados y por separado; se impidió comenzar sin ninguna fuente. Se comprobaron los bloqueos de actualización con grabación, ajustes o texto pendientes.
+- Actualización real desde una instalación de prueba 0.0.0 hacia la release pública estable existente: descarga y hash verificados, espera al cierre del proceso padre, instalación en la misma carpeta y conservación de archivos de entorno y datos.
+- No se hicieron llamadas reales de Teams, Meet o Zoom ni se controló el escritorio del usuario. Las pruebas de WASAPI anteriores siguen siendo la evidencia de captura por dispositivos; la compatibilidad concreta depende de la salida elegida, drivers y permisos.
+
+`tests/probar_actualizaciones.ps1` se puede ejecutar sin internet ni instalaciones. `tests/probar_actualizacion_real.ps1`, `tests/smoke_pantalla.py` y los recorridos de ventanas están restringidos al runner desechable.
+
 ## Historial e instalación distribuible (2 de diciembre de 2026)
 
 - Pasaron **32 pruebas unitarias** en Windows y Linux (Linux omite la comprobación nativa de bloqueo de Windows): las 18 regresiones anteriores y 14 del historial. Se verificaron descubrimiento de 25 sesiones, migración de recientes, nombres con acentos, eliminación independiente de texto/audio, conservación de originales externos, restauración completa, conflictos sin sobrescritura, fallo parcial de movimiento, archivos de recuperación faltantes, sesiones distintas en la misma carpeta y rechazo de rutas manipuladas.

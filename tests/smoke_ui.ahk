@@ -63,13 +63,38 @@ SmokeRun() {
     app.HistoryOpen(),SmokeAssert(IsObject(app.review),"No se abrió el editor desde el historial.")
     app.CloseReview()
     app.OpenSettings(),app.settings.Hide()
+    app.OpenRecording()
+    app.recordScreen.Value := 1,app.recordSystem.Value := 1,app.recordMic.Value := 1
+    app.RefreshRecording()
+    choices := app.ReadRecordingChoices()
+    SmokeAssert(choices["screen"] = 1 && choices["audio"] = "both","Pantalla, reunión y micrófono deben poder combinarse.")
+    app.recordMic.Value := 0
+    SmokeAssert(app.ReadRecordingChoices()["audio"] = "system","El micrófono debe poder desactivarse por separado.")
+    app.recordSystem.Value := 0,app.recordScreen.Value := 0
+    app.RefreshRecording()
+    SmokeAssert(!app.recordStart.Enabled,"No debe iniciarse una captura sin pantalla ni audio.")
+    app.recordSystem.Value := 1,app.recordScreen.Value := 1,app.recordMic.Value := 1
+    app.RefreshRecording()
+    app.recordingWindow.Hide()
+    SmokeAssert(app.CanUpdateNow(),"La aplicación libre debe poder actualizarse.")
+    app.dirty := true
+    SmokeAssert(!app.CanUpdateNow(),"No actualizar durante una edición pendiente.")
+    app.dirty := false,app.settingsDirty := true
+    SmokeAssert(!app.CanUpdateNow(),"No actualizar con ajustes sin guardar.")
+    SetTimer(app.poller,0)
+    app.settingsDirty := false,app.job := {action:"capture"}
+    SmokeAssert(!app.CanUpdateNow(),"No actualizar durante una grabación.")
+    app.job := 0
+    SetTimer(app.poller,400)
+    app.OpenUpdates(),app.updateWindow.Hide()
+    SmokeAssert(!app.ApplyUpdate(),"No instalar sin una actualización descargada.")
     app.Plegar(),app.ShowMain(true),app.ShowSessions(),SmokeWait(app)
     ; Imágenes sólo de ventanas propias y con los datos ficticios anteriores.
-    for pair in [[app.main,"panel"],[app.sessionsWindow,"historial"]] {
+    for pair in [[app.main,"panel"],[app.sessionsWindow,"historial"],[app.recordingWindow,"grabacion"],[app.updateWindow,"actualizaciones"]] {
         pair[1].Show(),Sleep(200)
         command := 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' A_ScriptDir '\__capturar_ci.ps1" -Handle ' pair[1].Hwnd ' -Destino "' app.data '\' pair[2] '.png"'
         SmokeAssert(RunWait(command,A_ScriptDir,"Hide") = 0,"No se pudo crear la imagen de " pair[2])
     }
-    FileAppend("OK: inicio, historial, búsqueda, nombre, eliminación de audio, restauración, editor, ajustes y plegado.",app.data "\smoke-ok.txt","UTF-8")
+    FileAppend("OK: inicio, historial, búsqueda, nombre, eliminación de audio, restauración, editor, ajustes, plegado, opciones de reunión y actualización sin interrumpir tareas.",app.data "\smoke-ok.txt","UTF-8")
     ExitApp(0)
 }

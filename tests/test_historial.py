@@ -78,6 +78,7 @@ class HistoryTests(unittest.TestCase):
         folder = self.project()
         trash = h.trash_session(folder, self.data, "audio")
         self.assertTrue((folder / "transcripcion.txt").is_file())
+        self.assertEqual(h.session(folder, self.data)["state"], "Texto listo")
         self.assertFalse((folder / "audio.flac").exists())
         self.assertFalse((folder / "_captura").exists())
         self.assertEqual(self.external.read_bytes(), b"original externo")
@@ -175,6 +176,14 @@ class HistoryTests(unittest.TestCase):
         line = (work / "sesiones.tsv").read_text(encoding="utf-8-sig").strip()
         self.assertEqual(len(line.split("\t")), 9)
         self.assertIn("reunión", line)
+
+    def test_video_without_audio_is_distinguished_in_the_history(self):
+        folder = self.project(audio=False, text=False)
+        (folder / "grabacion.mp4").write_bytes(b"video sintetico")
+        doc = json.loads((folder / "proyecto.json").read_text(encoding="utf-8"))
+        doc["recorded_audio"] = False
+        h.write_metadata(folder, doc)
+        self.assertEqual(h.session(folder, self.data)["state"], "Video sin audio")
 
 
 if __name__ == "__main__":
