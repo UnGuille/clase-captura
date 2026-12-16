@@ -1,6 +1,6 @@
 # Cambios
 
-## Sin publicar
+## 0.2.2 — 2026-12-16
 
 - Juntas de hasta 3 horas o más: la transcripción avanza por bloques de unos 10 minutos cortados en silencios. La memoria ya no crece con la duración (antes 3 h pedían ~10 GB sólo para preparar el audio y el proceso se cerraba).
 - Si el proceso de voz se cierra de golpe, se reanuda solo desde el último bloque guardado (hasta dos veces) en lugar de perder todo.
