@@ -46,6 +46,20 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\probar_word.ps1 
 
 Las pruebas de preparación requieren que el entorno real y el modelo `small` ya estén disponibles para el caso «listo». Los casos de componentes ausentes se verificaron en aislamiento; no se desinstalaron componentes del usuario para provocarlos. La descarga, firma e instalación nuevas requieren comprobación adicional en un equipo limpio con internet.
 
+## Juntas de tres horas
+
+Comprobación del 16 de diciembre de 2026, modelo `small` en CPU, equipo con 24 GB de RAM:
+
+- **Causa del cierre a los ~14 minutos:** faster-whisper calcula el espectrograma de todo el audio de una vez. Medido: 1,2 GB de pico para 14 min, 3,6 GB para 1 h y 9,9 GB para 3 h, antes de reconocer una sola palabra; en equipos de 8 GB el proceso se quedaba sin memoria. Además, una suspensión del equipo (habitual a los 15 min sin uso) hacía parecer viejo el latido de la interfaz y cancelaba el trabajo al despertar.
+- **Corrección:** bloques de ~10 min cortados en el punto más silencioso, punto de control `bloques.jsonl`, reanudación automática tras un cierre, equipo sin suspensión durante el trabajo y registros `diagnostico.log` / `fallo-nativo.log`.
+- **Junta sintética de 3:00:00** con frases al inicio, justo en el primer corte (9:58), a la mitad y al final (2:59:00): 19 bloques, las 4 frases completas, idioma español, **pico de 1,16 GB**. Se cerró a la fuerza el proceso de voz en el bloque 2 y continuó solo desde el último bloque guardado. Tardó menos de un minuto porque casi todo es silencio; una junta hablada tarda mucho más en CPU.
+
+```powershell
+.\.venv\Scripts\python.exe .\tests\reunion_tres_horas.py --work .\tests\artifacts\tres-horas --models "$env:LOCALAPPDATA\ClaseCaptura\modelos" --matar-una-vez
+```
+
+No se probó todavía una junta real de 3 horas con voz continua, ni en un equipo de 8 GB.
+
 ## Audio largo y micrófono compacto
 
 Comprobación del 1 de diciembre de 2026 con la misma instalación y modelo `small` en CPU:

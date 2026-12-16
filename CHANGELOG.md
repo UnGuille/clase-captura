@@ -1,5 +1,14 @@
 # Cambios
 
+## Sin publicar
+
+- Juntas de hasta 3 horas o más: la transcripción avanza por bloques de unos 10 minutos cortados en silencios. La memoria ya no crece con la duración (antes 3 h pedían ~10 GB sólo para preparar el audio y el proceso se cerraba).
+- Si el proceso de voz se cierra de golpe, se reanuda solo desde el último bloque guardado (hasta dos veces) en lugar de perder todo.
+- El equipo no entra en suspensión mientras graba o transcribe, y despertar de una suspensión ya no cancela el trabajo.
+- Si la interfaz se cierra o se cuelga, la transcripción continúa y se guarda en el proyecto.
+- Registro para depurar: `diagnostico.log` (y `fallo-nativo.log` ante un fallo nativo) en la carpeta de cada trabajo, y `registro-motor.log` en `%LOCALAPPDATA%\ClaseCaptura`, con memoria libre, bloques y el motivo de cada cierre.
+- El límite de grabación por defecto pasa de 2 a 4 horas (si no se había cambiado).
+
 ## 0.2.0 — 2026-12-02
 
 - Actualizaciones automáticas de versiones estables, con verificación de origen y SHA-256, espera a que la app esté libre y protección de ediciones y checkouts de Git.

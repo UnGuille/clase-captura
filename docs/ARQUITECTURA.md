@@ -48,7 +48,9 @@ Las mutaciones del historial se bloquean durante una grabación o trabajo del mo
 
 El actualizador sólo acepta releases estables y nombres/URLs esperados del mismo repositorio. Contrasta los digests de la API de GitHub, SHA256SUMS y los bytes descargados, repitiendo el hash antes de instalar. Un mutex por carpeta evita instalaciones simultáneas. No fuerza el cierre del proceso padre: la interfaz sólo lo inicia con tareas y ediciones terminadas, y el instalador se ejecuta después de su salida. Los checkouts de Git se excluyen; sesiones, modelos y entorno Python se conservan.
 
-La interfaz renueva un latido; el motor puede cancelar y guardar parciales si deja de recibirlo. La sustitución de archivos reintenta bloqueos breves de Windows. No equivale a una transacción de disco frente a un apagón: conserva el audio fuente y revisa los archivos parciales tras una interrupción.
+La interfaz renueva un latido; si deja de recibirlo durante 60 s de tiempo despierto (una suspensión del equipo no cuenta), la grabación se guarda y termina, mientras que la transcripción continúa y se guarda en el proyecto. El motor pide a Windows que no suspenda el equipo mientras graba o transcribe.
+
+La transcripción procesa el audio en bloques de unos 10 minutos cortados en el punto más silencioso, porque Whisper calcula el espectrograma de todo lo que recibe a la vez (3 h ≈ 10 GB). Cada bloque terminado se anota en `bloques.jsonl`; si el proceso de voz se cierra, el supervisor lo relanza hasta dos veces y continúa desde ahí. Cada trabajo deja `diagnostico.log` (memoria, bloques, códigos de salida explicados) y `fallo-nativo.log` (pila de Python ante un fallo nativo); `%LOCALAPPDATA%\ClaseCaptura\registro-motor.log` reúne todos los trabajos. La sustitución de archivos reintenta bloqueos breves de Windows. No equivale a una transacción de disco frente a un apagón: conserva el audio fuente y revisa los archivos parciales tras una interrupción.
 
 ## Pruebas y límites
 
