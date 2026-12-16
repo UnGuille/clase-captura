@@ -5,6 +5,8 @@ import argparse
 import configparser
 import ctypes
 import datetime as dt
+import faulthandler
+import gc
 import json
 import hashlib
 import re
@@ -24,22 +26,116 @@ DATA = Path(os.environ.get("CLASE_CAPTURA_DATA") or (Path(os.environ.get("LOCALA
 MODELS = Path(os.environ.get("CLASE_CAPTURA_MODELS") or DATA / "modelos")
 ALLOWED_MODELS = {"tiny", "base", "small", "medium", "large-v3", "large-v3-turbo"}
 HIDDEN = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+# Whisper calcula el espectrograma de todo lo que recibe de una vez: 3 h piden ~10 GB.
+# Por bloques de ~10 min la memoria queda fija sin importar la duración de la junta.
+BLOCK_SECONDS = 600
+BLOCK_SEARCH_SECONDS = 30
+# Segundos sin latido de la interfaz (contando sólo tiempo despierto) para darla por cerrada.
+HEARTBEAT_LIMIT = 60
+# Cierres nativos del proceso de voz que se reanudan desde el último bloque guardado.
+MAX_CRASH_RETRIES = 2
+GLOBAL_LOG_LIMIT = 2_000_000
+EXIT_CODES = {
+    0xC0000005: "violación de acceso en un componente nativo (CTranslate2, CUDA o un driver)",
+    0xC0000409: "fallo interno de un componente nativo (desbordamiento de búfer)",
+    0xC00000FD: "desbordamiento de pila",
+    0xC0000017: "Windows se quedó sin memoria",
+    0xC000012D: "memoria virtual agotada (RAM y archivo de paginación llenos)",
+    0xC0000374: "memoria dañada dentro de un componente nativo",
+    0xE06D7363: "excepción C++ sin controlar (a menudo falta de memoria en el modelo)",
+    0xC000013A: "se cerró por Ctrl+C o al apagar/cerrar sesión",
+    0xC0000142: "no pudo iniciar una DLL (falta un componente o se cerró la sesión)",
+    1: "terminado a la fuerza (Administrador de tareas, antivirus o falta de memoria) o error de Python",
+}
 
 
-def atomic_text(path: Path, text: str, encoding="utf-8"):
+_log_parent = None  # El proceso de voz escribe en el diagnostico.log del trabajo principal.
+
+
+def log_event(directory: Path | None, text: str):
+    """Registro para depurar: el del trabajo y uno global que siempre está en el mismo lugar."""
+    tag = ""
+    if _log_parent is not None:
+        directory, tag = _log_parent, " [voz]"
+    line = f"{dt.datetime.now().isoformat(timespec='seconds')} [pid {os.getpid()}]{tag} {text}\n"
+    targets = ([directory / "diagnostico.log"] if directory else []) + [DATA / "registro-motor.log"]
+    for path in targets:
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if path.parent == DATA and path.exists() and path.stat().st_size > GLOBAL_LOG_LIMIT:
+                os.replace(path, path.with_name("registro-motor.anterior.log"))
+            with path.open("a", encoding="utf-8") as stream:
+                stream.write(line)
+        except OSError:
+            # Registrar nunca debe interrumpir una grabación o transcripción.
+            pass
+
+
+def memory_status():
+    """RAM libre del equipo y memoria propia del proceso, para saber si un cierre fue por memoria."""
+    if os.name != "nt":
+        return "memoria: no disponible"
+    from ctypes import wintypes as w
+
+    class Global(ctypes.Structure):
+        _fields_ = [("length", w.DWORD), ("load", w.DWORD), ("total", ctypes.c_uint64), ("free", ctypes.c_uint64),
+                    ("page_total", ctypes.c_uint64), ("page_free", ctypes.c_uint64), ("virtual_total", ctypes.c_uint64),
+                    ("virtual_free", ctypes.c_uint64), ("extended", ctypes.c_uint64)]
+
+    class Counters(ctypes.Structure):
+        _fields_ = [("cb", w.DWORD), ("faults", w.DWORD)] + [(name, ctypes.c_size_t) for name in (
+            "peak_working", "working", "peak_paged", "paged", "peak_nonpaged", "nonpaged", "private", "peak_private")]
+
+    try:
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.GetCurrentProcess.restype = w.HANDLE
+        kernel.K32GetProcessMemoryInfo.argtypes = [w.HANDLE, ctypes.c_void_p, w.DWORD]
+        system = Global()
+        system.length = ctypes.sizeof(system)
+        own = Counters()
+        own.cb = ctypes.sizeof(own)
+        if not kernel.GlobalMemoryStatusEx(ctypes.byref(system)) or \
+                not kernel.K32GetProcessMemoryInfo(kernel.GetCurrentProcess(), ctypes.byref(own), own.cb):
+            return "memoria: no disponible"
+        gb = 1024 ** 3
+        return (f"RAM libre {system.free / gb:.1f} de {system.total / gb:.1f} GB · confirmable libre {system.page_free / gb:.1f} GB"
+                f" · este proceso {own.private / gb:.2f} GB (pico {own.peak_private / gb:.2f} GB)")
+    except (OSError, AttributeError):
+        return "memoria: no disponible"
+
+
+def describe_exit(code):
+    if code is None:
+        return "sin código de salida"
+    unsigned = code & 0xFFFFFFFF
+    meaning = EXIT_CODES.get(unsigned)
+    return f"código {code} (0x{unsigned:08X})" + (f": {meaning}" if meaning else "")
+
+
+def keep_awake(display=False):
+    """Evita que Windows suspenda el equipo mientras graba o transcribe (se libera al salir el proceso)."""
+    if os.name != "nt":
+        return
+    flags = 0x80000000 | 0x00000001  # ES_CONTINUOUS | ES_SYSTEM_REQUIRED
+    if display:
+        flags |= 0x00000002  # ES_DISPLAY_REQUIRED: la captura de pantalla necesita la pantalla encendida.
+    ctypes.windll.kernel32.SetThreadExecutionState(flags)
+
+
+def atomic_text(path: Path, text: str, encoding="utf-8", wait=2.0):
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_name(path.name + "." + uuid.uuid4().hex + ".tmp")
     try:
         temp.write_text(text, encoding=encoding)
-        replace_file(temp, path)
+        replace_file(temp, path, wait)
     finally:
         temp.unlink(missing_ok=True)
 
 
-def replace_file(source: Path, destination: Path):
+def replace_file(source: Path, destination: Path, wait=2.0):
     # IniRead/antivirus pueden mantener abierto el destino sin FILE_SHARE_DELETE.
     # Reintentar la sustitución conserva el archivo anterior hasta poder cambiarlo.
-    deadline = time.monotonic() + 2
+    deadline = time.monotonic() + wait
     delay = .01
     while True:
         try:
@@ -52,13 +148,13 @@ def replace_file(source: Path, destination: Path):
             delay = min(.1, delay * 2)
 
 
-def ini_write(path: Path, values: dict):
+def ini_write(path: Path, values: dict, wait=2.0):
     cp = configparser.ConfigParser(interpolation=None)
     cp["estado"] = {k: str(v).replace("\r", " ").replace("\n", " ") for k, v in values.items()}
     import io
     stream = io.StringIO()
     cp.write(stream)
-    atomic_text(path, stream.getvalue(), "utf-16")
+    atomic_text(path, stream.getvalue(), "utf-16", wait)
 
 
 class Cancelled(Exception):
@@ -103,23 +199,56 @@ class Job:
         cp = configparser.ConfigParser(interpolation=None)
         cp.read(request, encoding="utf-16")
         self.args = dict(cp["trabajo"])
+        # El proceso de voz (--decode) sí se detiene si su supervisor deja de responder.
+        self.child = False
+        self._beat, self._quiet, self._seen, self._orphan_logged = None, 0.0, None, False
         self.values = {"state": "working", "message": "Preparando…", "progress": -1}
         self.publish()
 
     def publish(self, **values):
         self.values.update(values)
+        final = self.values.get("state") not in ("recording", "working")
         try:
-            ini_write(self.directory / "estado.ini", self.values)
+            # El resultado final espera más a un lector ocupado: perderlo deja a la interfaz sin saber qué pasó.
+            ini_write(self.directory / "estado.ini", self.values, 15.0 if final else 2.0)
         except PermissionError:
-            if self.values.get("state") not in ("recording", "working"):
+            if final:
                 raise
             # Un visor temporalmente ocupado no debe abortar la grabación.
             self.values["status_warning"] = "El visor de estado estuvo ocupado; la operación continuó."
 
+    def abandoned(self):
+        """La interfaz dejó de renovar el latido durante HEARTBEAT_LIMIT segundos de tiempo despierto.
+
+        Una pausa larga entre dos comprobaciones (suspensión del equipo, PC saturada) no cuenta:
+        antes, al despertar de la suspensión el latido parecía viejo y se cancelaba la transcripción.
+        """
+        try:
+            mark = (self.directory / "latido").stat().st_mtime_ns
+        except OSError:
+            return False
+        now = time.time()
+        if mark != self._beat:
+            self._beat, self._quiet = mark, 0.0
+        elif self._seen is not None:
+            gap = now - self._seen
+            if 0 <= gap <= 5:
+                self._quiet += gap
+        self._seen = now
+        return self._quiet > HEARTBEAT_LIMIT
+
     def cancelled(self):
-        heartbeat = self.directory / "latido"
-        abandoned = heartbeat.exists() and time.time() - heartbeat.stat().st_mtime > 30
-        return (self.directory / "cancelar").exists() or abandoned
+        if (self.directory / "cancelar").exists():
+            return True
+        if not self.abandoned():
+            return False
+        if self.child or self.args.get("action") != "transcribe":
+            return True
+        # Si la interfaz se cerró o colgó, la transcripción sigue: el resultado queda en el proyecto y en el historial.
+        if not self._orphan_logged:
+            self._orphan_logged = True
+            log_event(self.directory, "La interfaz dejó de renovar el latido; la transcripción continúa y se guardará en el proyecto.")
+        return False
 
     def check(self):
         if self.cancelled():
@@ -170,6 +299,15 @@ def ffmpeg():
 
 
 _job_handle = None
+_fault_log = None
+
+
+def final_status(job: Job, **values):
+    """Publicar el resultado; si ni así se puede, que al menos quede en el registro."""
+    try:
+        job.publish(**values)
+    except Exception as exc:
+        log_event(job.directory, f"No se pudo escribir el estado final ({type(exc).__name__}: {exc}): {values}")
 
 
 def protect_children():
@@ -500,6 +638,50 @@ def needs_unfiltered_retry(audio, duration: float, retained: float):
     return audible / max(1, frames) >= .25
 
 
+def block_bounds(audio, block_seconds=BLOCK_SECONDS, search_seconds=BLOCK_SEARCH_SECONDS, rate=16000):
+    """Cortes cada ~10 min en el momento más silencioso de los últimos 30 s, para no partir una palabra.
+
+    Es determinista: al reanudar tras un cierre se obtienen los mismos bloques y se reutiliza lo guardado.
+    """
+    import numpy as np
+    total, block, search, frame = len(audio), block_seconds * rate, search_seconds * rate, rate // 10
+    bounds, start = [], 0
+    while total - start > block + search:
+        target = start + block
+        window = np.asarray(audio[target - search:target], dtype=np.float32)
+        frames = window[:len(window) // frame * frame].reshape(-1, frame)
+        energy = np.sqrt(np.mean(frames * frames, axis=1))
+        smooth = np.convolve(energy, np.ones(5) / 5, mode="same")  # ~0,5 s
+        cut = target - search + int(np.argmin(smooth)) * frame + frame // 2
+        bounds.append((start, cut))
+        start = cut
+    bounds.append((start, total))
+    return bounds
+
+
+def load_checkpoint(path: Path, bounds, settings):
+    """Bloques ya transcritos por un intento anterior con los mismos ajustes; descarta una línea a medias."""
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except (FileNotFoundError, UnicodeDecodeError):
+        return []
+    done = []
+    for line in lines:
+        try:
+            item = json.loads(line)
+        except ValueError:
+            break
+        index = len(done)
+        if (index >= len(bounds) or item.get("index") != index or item.get("bounds") != list(bounds[index])
+                or item.get("settings") != settings or not isinstance(item.get("segments"), list)):
+            break
+        done.append(item)
+    if len(done) != len(lines):
+        # Dejar el archivo sólo con lo válido antes de seguir añadiendo bloques.
+        atomic_text(path, "".join(json.dumps(x, ensure_ascii=False) + "\n" for x in done))
+    return done
+
+
 def decode(job: Job, device: str):
     # Hijo aislado: un fallo nativo de CUDA no termina el proceso supervisor.
     os.environ["HF_HUB_OFFLINE"] = "1"
@@ -516,44 +698,85 @@ def decode(job: Job, device: str):
     model = WhisperModel(str(local_model(model_name)), device=device,
                          compute_type="float16" if device == "cuda" else "int8", local_files_only=True)
     job.check()
-    language = job.args.get("language", "auto")
+    requested = job.args.get("language", "auto")
     use_vad = job.args.get("vad", "1") != "0"
-    options = dict(language=None if language == "auto" else language,
-        beam_size=5, condition_on_previous_text=False, word_timestamps=True, **recognition_hints(job.args))
+    options = dict(beam_size=5, condition_on_previous_text=False, word_timestamps=True, **recognition_hints(job.args))
     duration = len(audio) / 16000
-    result, info = model.transcribe(audio, vad_filter=use_vad, **options)
-    retained = info.duration_after_vad
-    retried = use_vad and needs_unfiltered_retry(audio, duration, retained)
+    bounds = block_bounds(audio)
+    settings = {"model": model_name, "language": requested, "vad": use_vad,
+                "context": job.args.get("context", ""), "vocabulary": job.args.get("vocabulary", "")}
+    checkpoint = Path(job.args.get("checkpoint") or job.directory / "bloques.jsonl")
+    done = load_checkpoint(checkpoint, bounds, settings)
+    # En «auto» el idioma se detecta en el primer bloque con voz y se mantiene en toda la reunión.
+    language = None if requested == "auto" else requested
+    if language is None:
+        language = next((b["language"] for b in done if b["segments"] and b.get("language")), None)
+    segments = [s for b in done for s in b["segments"]]
+    retained_total = sum(b.get("retained", 0) for b in done)
+    retried_any = any(b.get("retried") for b in done)
+    detected = language or next((b.get("language") for b in reversed(done) if b.get("language")), "")
     warning = ""
-    if retried:
-        # Descartar el generador anterior antes de preparar de nuevo el archivo completo.
-        result.close()
-        job.check()
-        warning = "El filtro descartó demasiado audio; se repitió sin filtrar silencios. Revisa la precisión si contiene música o ruido."
-        job.publish(message="El filtro descartó casi todo el audio. Reintentando el archivo completo sin filtro…", warning=warning)
-        result, info = model.transcribe(audio, vad_filter=False, **options)
-    job.publish(audio_seconds=round(duration, 3), detected_language=info.language,
-        vad_retained_seconds=round(retained, 3), vad_retried=int(retried), warning=warning)
-    segments = []
+    if done:
+        log_event(job.directory, f"Reanudando en {device}: {len(done)} de {len(bounds)} bloques ya estaban guardados "
+                                 f"(hasta {timestamp(bounds[len(done) - 1][1] / 16000)}).")
+    log_event(job.directory, f"Audio de {timestamp(duration)} en {len(bounds)} bloques · modelo {model_name} · {device} · {memory_status()}")
     partial = folder / "transcripcion-parcial.jsonl"
-    with partial.open("w", encoding="utf-8") as stream:
-        for s in result:
-            job.check()
-            item = {"start": s.start, "end": s.end, "text": s.text.strip()}
-            if not item["text"]:
-                continue
-            segments.append(item)
+    with partial.open("w", encoding="utf-8") as stream, checkpoint.open("a", encoding="utf-8") as saved:
+        for item in segments:
             stream.write(json.dumps(item, ensure_ascii=False) + "\n")
-            stream.flush()
-            job.publish(message=f"Transcribiendo en {device.upper()} · {timestamp(s.end)} / {timestamp(duration)} · {info.language.upper()}",
-                progress=min(99, int(s.end / max(1, duration) * 100)))
+        stream.flush()
+        for index in range(len(done), len(bounds)):
+            job.check()
+            first, last = bounds[index]
+            offset, length = first / 16000, (last - first) / 16000
+            label = f"bloque {index + 1}/{len(bounds)}" if len(bounds) > 1 else ""
+            log_event(job.directory, f"Inicia {label or 'bloque único'} ({timestamp(offset)}–{timestamp(last / 16000)}) · {memory_status()}")
+            piece = np.array(audio[first:last], dtype=np.float32)
+            result, info = model.transcribe(piece, vad_filter=use_vad, language=language, **options)
+            retained = info.duration_after_vad
+            retried = use_vad and needs_unfiltered_retry(piece, length, retained)
+            if retried:
+                # Descartar el generador anterior antes de preparar de nuevo el tramo completo.
+                result.close()
+                job.check()
+                warning = "El filtro descartó demasiado audio; se repitió sin filtrar silencios. Revisa la precisión si contiene música o ruido."
+                job.publish(message="El filtro descartó casi todo el audio. Reintentando el tramo completo sin filtro…", warning=warning)
+                result, info = model.transcribe(piece, vad_filter=False, language=language, **options)
+            detected = language or info.language
+            job.publish(audio_seconds=round(duration, 3), detected_language=detected,
+                vad_retained_seconds=round(retained_total + retained, 3), vad_retried=int(retried_any or retried), warning=warning)
+            found = []
+            for s in result:
+                job.check()
+                item = {"start": round(s.start + offset, 3), "end": round(s.end + offset, 3), "text": s.text.strip()}
+                if not item["text"]:
+                    continue
+                found.append(item)
+                stream.write(json.dumps(item, ensure_ascii=False) + "\n")
+                stream.flush()
+                job.publish(message=f"Transcribiendo en {device.upper()} · {timestamp(item['end'])} / {timestamp(duration)} · "
+                                    f"{(detected or '').upper()}" + (f" · {label}" if label else ""),
+                    progress=min(99, int(item["end"] / max(1, duration) * 100)))
+            if language is None and found:
+                language = info.language
+            segments += found
+            retained_total += retained
+            retried_any = retried_any or retried
+            saved.write(json.dumps({"index": index, "bounds": [first, last], "settings": settings, "language": info.language,
+                                    "retained": retained, "retried": bool(retried), "segments": found}, ensure_ascii=False) + "\n")
+            saved.flush()
+            os.fsync(saved.fileno())
+            job.publish(progress=min(99, int(last / max(1, len(audio)) * 100)))
+            log_event(job.directory, f"Termina {label or 'bloque único'}: {len(found)} frases · {memory_status()}")
+            del piece, result
+            gc.collect()
     if not segments:
         raise NoSpeech("No se detectó voz. Comprueba la fuente de audio, el nivel de grabación y el idioma.")
     atomic_text(job.directory / "decodificado.json", json.dumps(segments, ensure_ascii=False))
     report = {"audio_seconds": duration, "processed_audio_seconds": duration, "completed": True,
-        "language": info.language, "model": model_name, "device": device, "segment_count": len(segments),
-        "last_text_end": max(s["end"] for s in segments), "vad_enabled": use_vad,
-        "vad_retained_seconds": retained, "vad_retried": bool(retried), "warning": warning}
+        "language": language or detected, "model": model_name, "device": device, "segment_count": len(segments),
+        "last_text_end": max(s["end"] for s in segments), "vad_enabled": use_vad, "blocks": len(bounds),
+        "vad_retained_seconds": retained_total, "vad_retried": bool(retried_any), "warning": warning}
     atomic_text(job.directory / "reconocimiento.json", json.dumps(report, ensure_ascii=False, indent=2))
     job.publish(state="done", message="Audio procesado completo", progress=100)
 
@@ -571,21 +794,31 @@ def transcribe(job: Job):
     if (folder / "transcripcion.json").exists():
         raise ValueError("Este proyecto ya tiene transcripción. Abre el archivo otra vez para crear otro proyecto sin sobrescribir tus ediciones.")
     keep_audio(job, folder, audio_pcm, source)
-    job.args.update(project=str(folder), source=str(source.resolve()), audio_pcm=str(audio_pcm))
+    checkpoint = job.directory / "bloques.jsonl"
+    job.args.update(project=str(folder), source=str(source.resolve()), audio_pcm=str(audio_pcm), checkpoint=str(checkpoint))
     devices = ["cuda", "cpu"] if job.args.get("device", "auto") == "auto" else [job.args["device"]]
+    log_event(job.directory, f"Transcribir «{source.name}» ({timestamp(audio_pcm.stat().st_size / 64000)}) · "
+                             f"dispositivos {'/'.join(devices)} · proyecto {folder}")
     warning = ""
-    for device in devices:
+    crashes = 0
+    position = 0
+    while position < len(devices):
+        device = devices[position]
         job.check()
         child_dir = job.directory / device
         child_dir.mkdir(exist_ok=True)
+        # Un estado de un intento anterior no debe confundirse con el de este.
+        for stale in ("estado.ini", "decodificado.json", "reconocimiento.json"):
+            (child_dir / stale).unlink(missing_ok=True)
         cp = configparser.ConfigParser(interpolation=None)
         cp["trabajo"] = job.args
         with (child_dir / "peticion.ini").open("w", encoding="utf-16") as f:
             cp.write(f)
         (child_dir / "latido").touch()
-        log = (child_dir / "motor.log").open("wb")
+        log = (child_dir / "motor.log").open("ab")
         process = subprocess.Popen([sys.executable, str(Path(__file__)), str(child_dir / "peticion.ini"), "--decode", device],
             stdout=log, stderr=log, creationflags=HIDDEN)
+        last_message = ""
         try:
             while process.poll() is None:
                 job.check()
@@ -594,6 +827,7 @@ def transcribe(job: Job):
                 try:
                     status.read(child_dir / "estado.ini", encoding="utf-16")
                     child_warning = status.get("estado", "warning", fallback="")
+                    last_message = status.get("estado", "message", fallback=last_message)
                     job.publish(message=status.get("estado", "message", fallback="Cargando modelo…"),
                         progress=status.get("estado", "progress", fallback="-1"),
                         warning=" ".join(x for x in (warning, child_warning) if x))
@@ -617,17 +851,36 @@ def transcribe(job: Job):
             job.publish(state="done", message=f"Transcripción lista · {device.upper()} · {len(segments)} frases · audio {timestamp(report['audio_seconds'])}",
                 progress=100, warning=warnings, audio_seconds=report["audio_seconds"],
                 segment_count=len(segments), detected_language=report["language"], vad_retried=int(report["vad_retried"]))
+            log_event(job.directory, f"Transcripción lista en {device}: {len(segments)} frases · {report.get('blocks', 1)} bloques")
             return
         status = configparser.ConfigParser(interpolation=None)
-        status.read(child_dir / "estado.ini", encoding="utf-16")
-        detail = status.get("estado", "message", fallback="El proceso de voz terminó inesperadamente.")
+        try:
+            status.read(child_dir / "estado.ini", encoding="utf-16")
+        except (OSError, configparser.Error):
+            pass
+        state = status.get("estado", "state", fallback="")
+        exit_text = describe_exit(process.returncode)
+        # Sin estado final el proceso no llegó a informar: se cerró por un fallo nativo, memoria o fuerza externa.
+        crashed = state not in ("error", "cancelled")
+        detail = status.get("estado", "message", fallback="")
+        if crashed:
+            detail = (f"El proceso de transcripción se cerró de forma inesperada ({exit_text}). "
+                      f"Último estado: {last_message or 'cargando el modelo'}.")
+        log_event(job.directory, f"El proceso de voz en {device} terminó sin resultado · {exit_text} · estado «{state or 'ninguno'}» · "
+                                 f"{detail} · {memory_status()} · registros en {child_dir}")
         if status.get("estado", "code", fallback="") == "no_speech":
             raise NoSpeech(detail)
-        if device == "cuda" and len(devices) > 1:
+        if device == "cuda" and position + 1 < len(devices):
             warning = "Se utilizó CPU porque NVIDIA no está disponible en esta instalación."
             job.publish(message="NVIDIA no disponible. Reintentando en CPU…", warning=warning)
-        else:
-            raise RuntimeError(detail)
+            position += 1
+            continue
+        if crashed and crashes < MAX_CRASH_RETRIES:
+            crashes += 1
+            job.publish(message=f"El proceso de voz se cerró ({exit_text}). Reanudando desde el último bloque guardado · intento {crashes + 1}…",
+                        warning=" ".join(x for x in (warning, "Hubo un cierre inesperado y se reanudó; revisa diagnostico.log si se repite.") if x))
+            continue
+        raise RuntimeError(detail + f" Detalles para depurar: {job.directory / 'diagnostico.log'}")
 
 
 def ollama_request(path: str, payload=None):
@@ -896,6 +1149,28 @@ def main():
     args = parser.parse_args()
     DATA.mkdir(parents=True, exist_ok=True)
     job = Job(args.request)
+    job.child = bool(args.decode)
+    action = "decode-" + args.decode if args.decode else job.args.get("action", "")
+    # Un cierre nativo (CTranslate2, CUDA, drivers de audio) deja aquí la pila de Python en vez de desaparecer sin rastro.
+    global _fault_log, _log_parent
+    if args.decode:
+        _log_parent = job.directory.parent
+    try:
+        _fault_log = ((_log_parent or job.directory) / "fallo-nativo.log").open("a", encoding="utf-8")
+        _fault_log.write(f"--- {dt.datetime.now().isoformat(timespec='seconds')} pid {os.getpid()} {action}\n")
+        _fault_log.flush()
+        faulthandler.enable(file=_fault_log, all_threads=True)
+    except OSError:
+        pass
+    if action in ("capture", "transcribe", "download", "notes", "polish") or args.decode:
+        try:
+            keep_awake(display=action == "capture" and job.args.get("screen", "1") == "1")
+        except (OSError, AttributeError):
+            pass
+    if action not in ("inspect", "preview"):
+        version = (ROOT / "VERSION").read_text(encoding="utf-8").strip() if (ROOT / "VERSION").is_file() else "?"
+        log_event(job.directory, f"Inicia «{action}» · Captura {version} · Python {sys.version.split()[0]} · "
+                                 f"modelo {job.args.get('model', '')} · {memory_status()}")
     try:
         if args.decode:
             decode(job, args.decode)
@@ -922,19 +1197,33 @@ def main():
             {"capture": capture, "transcribe": transcribe, "notes": notes, "save": save_edits,
              "preview": preview, "inspect": inspect, "polish": polish, "apply_polish": apply_polish}[action](job)
     except NoSpeech as exc:
-        job.publish(state="error", code="no_speech", message=str(exc), progress=0)
+        log_event(job.directory, f"«{action}» sin voz: {exc}")
+        final_status(job, state="error", code="no_speech", message=str(exc), progress=0)
         sys.exit(1)
     except MissingModel as exc:
         atomic_text(job.directory / "error.log", traceback.format_exc())
-        job.publish(state="error", code="model_missing", model=job.args.get("model", "small"), message=str(exc), progress=0)
+        final_status(job, state="error", code="model_missing", model=job.args.get("model", "small"), message=str(exc), progress=0)
         sys.exit(1)
     except Cancelled as exc:
-        job.publish(state="cancelled", message=str(exc))
+        log_event(job.directory, f"«{action}» cancelado: {exc}")
+        final_status(job, state="cancelled", message=str(exc))
         sys.exit(2)
     except Exception as exc:
-        atomic_text(job.directory / "error.log", traceback.format_exc())
-        job.publish(state="error", message=str(exc) or type(exc).__name__)
+        details = traceback.format_exc()
+        try:
+            atomic_text(job.directory / "error.log", details)
+        except OSError:
+            pass
+        log_event(job.directory, f"«{action}» falló: {type(exc).__name__}: {exc} · {memory_status()}\n{details}")
+        message = str(exc) or type(exc).__name__
+        if isinstance(exc, MemoryError):
+            message = ("El equipo se quedó sin memoria. Cierra otros programas o elige un modelo más pequeño en Ajustes. "
+                       f"Detalles: {job.directory / 'diagnostico.log'}")
+        final_status(job, state="error", message=message)
         sys.exit(1)
+    else:
+        if action not in ("inspect", "preview"):
+            log_event(job.directory, f"«{action}» terminó: {job.values.get('state')} · {job.values.get('message', '')}")
     finally:
         temporary_audio = getattr(job, "audio_temp", None)
         if temporary_audio is not None:

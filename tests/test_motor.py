@@ -13,6 +13,9 @@ from types import SimpleNamespace
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import motor
 
+# El registro global de las pruebas no debe mezclarse con el del usuario.
+motor.DATA = Path(tempfile.mkdtemp(prefix="captura-pruebas-"))
+
 
 class PersistenceTests(unittest.TestCase):
     @unittest.skipUnless(sys.platform == "win32", "Prueba de compartición de Windows")
@@ -156,6 +159,108 @@ class RecognitionTests(unittest.TestCase):
             model.transcribe.assert_called_once()
             self.assertFalse(model.transcribe.call_args.kwargs["vad_filter"])
             self.assertEqual(model.transcribe.call_args.kwargs["language"], "en")
+
+
+class LongMeetingTests(unittest.TestCase):
+    def test_blocks_cover_everything_and_cut_in_silence(self):
+        import numpy as np
+        audio = np.full(35 * 60 * 16000, .05, dtype="float32")
+        quiet = (10 * 60 - 12) * 16000
+        audio[quiet:quiet + 8000] = 0  # medio segundo de silencio dentro de la ventana de búsqueda
+        bounds = motor.block_bounds(audio)
+        self.assertEqual(bounds[0][0], 0)
+        self.assertEqual(bounds[-1][1], len(audio))
+        self.assertTrue(all(a[1] == b[0] for a, b in zip(bounds, bounds[1:])))
+        self.assertTrue(quiet <= bounds[0][1] <= quiet + 8000, bounds[0])
+        self.assertTrue(all(b - a <= (motor.BLOCK_SECONDS + motor.BLOCK_SEARCH_SECONDS) * 16000 for a, b in bounds))
+        self.assertEqual(motor.block_bounds(audio), bounds)  # determinista para reanudar
+        self.assertEqual(motor.block_bounds(audio[:5 * 60 * 16000]), [(0, 5 * 60 * 16000)])
+
+    def run_decode(self, folder, audio, transcribe, language="auto"):
+        obj = mock.Mock(directory=folder, args={"project": str(folder), "audio_pcm": "unused", "model": "small", "language": language})
+        model = mock.Mock()
+        model.transcribe.side_effect = transcribe
+        with mock.patch("faster_whisper.WhisperModel", return_value=model), mock.patch.object(motor, "local_model", return_value=folder), \
+             mock.patch("numpy.memmap", return_value=audio):
+            motor.decode(obj, "cpu")
+        return model
+
+    def test_decode_by_blocks_offsets_times_keeps_language_and_resumes(self):
+        import numpy as np
+        audio = np.full(25 * 60 * 16000, .02, dtype="float32")
+        calls = []
+
+        def transcribe(piece, **kwargs):
+            calls.append(kwargs["language"])
+            return (s for s in [SimpleNamespace(start=1, end=2, text=f"Frase {len(calls)}.")]), \
+                SimpleNamespace(duration_after_vad=len(piece) / 16000, language="es")
+
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            self.run_decode(folder, audio, transcribe)
+            bounds = motor.block_bounds(audio)
+            self.assertEqual(len(calls), len(bounds))
+            self.assertEqual(calls, [None] + ["es"] * (len(bounds) - 1))
+            saved = json.loads((folder / "decodificado.json").read_text(encoding="utf-8"))
+            self.assertEqual([s["start"] for s in saved], [round(a / 16000 + 1, 3) for a, _ in bounds])
+            report = json.loads((folder / "reconocimiento.json").read_text(encoding="utf-8"))
+            self.assertEqual((report["blocks"], report["language"], report["segment_count"]), (len(bounds), "es", len(bounds)))
+
+            # Simular un cierre tras el primer bloque: el siguiente intento no lo repite.
+            checkpoint = folder / "bloques.jsonl"
+            first = checkpoint.read_text(encoding="utf-8").splitlines()[0]
+            checkpoint.write_text(first + "\n{\"index\": 1, \"bounds\": [roto", encoding="utf-8")
+            calls.clear()
+            self.run_decode(folder, audio, transcribe)
+            self.assertEqual(calls, ["es"] * (len(bounds) - 1))
+            self.assertEqual(len(json.loads((folder / "decodificado.json").read_text(encoding="utf-8"))), len(bounds))
+
+    def test_checkpoint_from_other_settings_is_ignored(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "bloques.jsonl"
+            item = {"index": 0, "bounds": [0, 10], "settings": {"model": "tiny"}, "segments": []}
+            path.write_text(json.dumps(item) + "\n", encoding="utf-8")
+            self.assertEqual(motor.load_checkpoint(path, [(0, 10)], {"model": "small"}), [])
+            self.assertEqual(path.read_text(encoding="utf-8"), "")  # no se mezcla con los bloques nuevos
+            path.write_text(json.dumps(item) + "\n", encoding="utf-8")
+            self.assertEqual(motor.load_checkpoint(path, [(0, 10)], {"model": "tiny"}), [item])
+
+    def heartbeat_job(self, folder, action):
+        obj = object.__new__(motor.Job)
+        obj.directory, obj.args, obj.child = folder, {"action": action}, False
+        obj._beat, obj._quiet, obj._seen, obj._orphan_logged = None, 0.0, None, False
+        (folder / "latido").touch()
+        return obj
+
+    def test_sleep_does_not_look_like_a_closed_interface(self):
+        with tempfile.TemporaryDirectory() as directory:
+            obj = self.heartbeat_job(Path(directory), "capture")
+            clock = [1000.0]
+            with mock.patch.object(motor.time, "time", side_effect=lambda: clock[0]):
+                self.assertFalse(obj.cancelled())
+                clock[0] += 4 * 3600  # el equipo estuvo suspendido
+                self.assertFalse(obj.cancelled())
+                for _ in range(int(motor.HEARTBEAT_LIMIT / .5) + 2):
+                    clock[0] += .5  # despierto, y la interfaz ya no renueva el latido
+                    stopped = obj.cancelled()
+                self.assertTrue(stopped)
+
+    def test_transcription_continues_if_interface_disappears(self):
+        with tempfile.TemporaryDirectory() as directory:
+            obj = self.heartbeat_job(Path(directory), "transcribe")
+            clock = [1000.0]
+            with mock.patch.object(motor.time, "time", side_effect=lambda: clock[0]):
+                for _ in range(int(motor.HEARTBEAT_LIMIT / .5) + 2):
+                    clock[0] += .5
+                    self.assertFalse(obj.cancelled())
+                obj.child = True
+                self.assertTrue(obj.cancelled())
+            self.assertIn("continúa", (Path(directory) / "diagnostico.log").read_text(encoding="utf-8"))
+
+    def test_exit_codes_are_explained(self):
+        self.assertIn("0xC0000005", motor.describe_exit(-1073741819))
+        self.assertIn("memoria", motor.describe_exit(0xC000012D))
+        self.assertIn("sin código", motor.describe_exit(None))
 
 
 class ReviewTests(unittest.TestCase):

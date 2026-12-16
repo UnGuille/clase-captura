@@ -143,7 +143,7 @@ class ClaseCaptura {
         this.recordingWindow := 0,this.settingsDirty := false
         this.lastMessage := "Graba una reunión o arrastra aquí un archivo."
         this.cfg := Map("output", A_MyDocuments "\Clase Captura", "model", "small", "device", "auto",
-            "language", "auto", "audio", "both", "screen", "0", "fps", "20", "limit", "120",
+            "language", "auto", "audio", "both", "screen", "0", "fps", "20", "limit", "240",
             "mic_id", "", "system_id", "", "ollama", "", "monitor", "1", "region", "",
             "context", "", "vocabulary", "", "anchor", "1", "vad", "1", "auto_update", "1")
         for key, value in this.cfg
@@ -152,6 +152,14 @@ class ClaseCaptura {
             this.cfg["screen"] := "0"
             IniWrite("0", this.config, "ajustes", "screen")
             IniWrite("1", this.config, "interfaz", "audio_v2")
+        }
+        ; Antes el límite por defecto era 2 h y cortaba juntas de 3 h: se sube a 4 h si nunca se cambió.
+        if IniRead(this.config, "interfaz", "limite_v2", "0") != "1" {
+            if this.cfg["limit"] = "120" {
+                this.cfg["limit"] := "240"
+                IniWrite("240", this.config, "ajustes", "limit")
+            }
+            IniWrite("1", this.config, "interfaz", "limite_v2")
         }
         lastProject := IniRead(this.config, "sesion", "project", "")
         lastSource := IniRead(this.config, "sesion", "source", "")
@@ -1345,6 +1353,9 @@ class ClaseCaptura {
     }
 
     Poll() {
+        ; El latido va primero: un error en otra parte del ciclo no debe hacer creer al motor que la app se cerró.
+        if IsObject(this.job)
+            try FileOpen(this.job.dir "\latido", "w").Close()
         this.PollUpdates()
         this.PollHistory()
         MouseGetPos(&mx,&my,&mw,&mc,2)
@@ -1354,7 +1365,6 @@ class ClaseCaptura {
         if !IsObject(this.job)
             return
         job := this.job
-        try FileOpen(job.dir "\latido", "w").Close()
         path := job.dir "\estado.ini"
         status := IniRead(path, "estado", "state", "working")
         message := IniRead(path, "estado", "message", "Iniciando el motor…")
@@ -1399,8 +1409,13 @@ class ClaseCaptura {
             this.PaintButton(this.recordButton, "Grabar audio")
             this.RecordControls(false)
             this.clock.Text := "Listo · procesamiento local"
-            if status != "done" && status != "error" && status != "cancelled"
+            if status != "done" && status != "error" && status != "cancelled" {
                 message := "El motor se cerró sin confirmar el resultado. Abre Mis archivos para revisar los parciales."
+                    . "`nPara depurar: " job.dir "\diagnostico.log (y fallo-nativo.log)"
+                note := FormatTime(, "yyyy-MM-dd HH:mm:ss") " [interfaz] El motor (pid " job.pid ") desapareció sin estado final durante «"
+                    . job.action "». Último mensaje: " this.lastMessage "`n"
+                try FileAppend(note, job.dir "\diagnostico.log", "UTF-8")
+            }
             warning := IniRead(path, "estado", "warning", "")
             this.Tell(message (warning != "" ? "`n" warning : ""))
             this.SetModelHelp(IniRead(path, "estado", "code", "") = "model_missing")
