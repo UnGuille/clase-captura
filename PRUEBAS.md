@@ -58,7 +58,17 @@ Comprobación del 16 de diciembre de 2026, modelo `small` en CPU, equipo con 24 
 .\.venv\Scripts\python.exe .\tests\reunion_tres_horas.py --work .\tests\artifacts\tres-horas --models "$env:LOCALAPPDATA\ClaseCaptura\modelos" --matar-una-vez
 ```
 
-No se probó todavía una junta real de 3 horas con voz continua, ni en un equipo de 8 GB.
+### Voz continua y grabación larga (24 de diciembre de 2026)
+
+- **2 h 59 min de voz sintética sin pausas**, modelo `small` en CPU y tope de 2 GB por proceso: 19 bloques, 2295 frases, las 136 repeticiones de la frase final reconocidas, pico de 1,43 GB, 28 minutos de trabajo y ningún cierre.
+- **Grabación real de 18 minutos** del sonido del equipo por WASAPI, sin latido de la interfaz desde el minuto 1: 18,0 minutos guardados, sin avisos.
+- `tests/test_captura.py` simula dispositivos: micrófono desconectado y reconectado, PC sin micrófono, audífonos conectados a media junta, pantalla bloqueada, disco casi lleno, apagón con recuperación y suspensión.
+
+```powershell
+.\.venv\Scripts\python.exe .\tests\junta_hablada.py --voces .\tests\artifacts\reunion-larga-voces --work .\tests\artifacts\junta-hablada --models "$env:LOCALAPPDATA\ClaseCaptura\modelos"
+```
+
+No se probó todavía en un equipo físico de 8 GB, ni una grabación real de varias horas, ni la desconexión de un dispositivo físico.
 
 ## Audio largo y micrófono compacto
 

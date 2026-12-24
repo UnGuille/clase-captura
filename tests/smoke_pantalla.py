@@ -47,18 +47,19 @@ try:
     with request.open("w",encoding="utf-16") as output:
         cp.write(output)
     class SyntheticTrack(threading.Thread):
-        def __init__(self,kind,device_id,destination,stop):
+        def __init__(self,kind,device_id,destination,stop,clock,note):
             super().__init__(daemon=True)
             self.kind,self.destination,self.stop=kind,destination,stop
             self.ready=threading.Event()
-            self.started=0
+            self.clock,self.offset,self.connected,self.quiet,self.problem=clock,None,False,False,""
             self.error=None
             self.level=30
         def run(self):
             try:
-                self.started=time.monotonic()
+                offset=self.clock.elapsed()
                 source=["-stream_loop","-1","-i",str(args.voice)] if self.kind=="system" else ["-f","lavfi","-i","sine=frequency=930:sample_rate=48000","-af","volume=0.1"]
                 subprocess.run([motor.ffmpeg(),"-v","error",*source,"-t","6","-ac","1","-ar","48000",str(self.destination)],check=True,creationflags=subprocess.CREATE_NO_WINDOW)
+                self.offset,self.connected=offset,True
                 self.ready.set()
                 self.stop.wait(20)
             except Exception as exc:

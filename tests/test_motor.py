@@ -218,12 +218,12 @@ class LongMeetingTests(unittest.TestCase):
     def test_checkpoint_from_other_settings_is_ignored(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "bloques.jsonl"
-            item = {"index": 0, "bounds": [0, 10], "settings": {"model": "tiny"}, "segments": []}
+            item = {"index": 0, "bounds": [0, 10], "total": 10, "settings": {"model": "tiny"}, "segments": []}
             path.write_text(json.dumps(item) + "\n", encoding="utf-8")
-            self.assertEqual(motor.load_checkpoint(path, [(0, 10)], {"model": "small"}), [])
+            self.assertEqual(motor.load_checkpoint(path, 10, {"model": "small"}), [])
             self.assertEqual(path.read_text(encoding="utf-8"), "")  # no se mezcla con los bloques nuevos
             path.write_text(json.dumps(item) + "\n", encoding="utf-8")
-            self.assertEqual(motor.load_checkpoint(path, [(0, 10)], {"model": "tiny"}), [item])
+            self.assertEqual(motor.load_checkpoint(path, 10, {"model": "tiny"}), [item])
 
     def heartbeat_job(self, folder, action):
         obj = object.__new__(motor.Job)
@@ -244,6 +244,21 @@ class LongMeetingTests(unittest.TestCase):
                     clock[0] += .5  # despierto, y la interfaz ya no renueva el latido
                     stopped = obj.cancelled()
                 self.assertTrue(stopped)
+
+    def test_busy_interface_does_not_cut_a_recording_but_a_closed_one_saves_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            obj = self.heartbeat_job(Path(directory), "capture")
+            obj.args["ui_pid"] = "123"
+            clock = [1000.0]
+            with mock.patch.object(motor.time, "time", side_effect=lambda: clock[0]), \
+                    mock.patch.object(motor, "process_alive", return_value=True) as alive:
+                for _ in range(int(motor.HEARTBEAT_LIMIT / .5) + 2):
+                    clock[0] += .5
+                    self.assertFalse(obj.cancelled())
+                alive.return_value = False
+                self.assertTrue(obj.cancelled())
+                obj.saving = True  # al guardar una junta larga ya nada debe cancelarla
+                self.assertFalse(obj.cancelled())
 
     def test_transcription_continues_if_interface_disappears(self):
         with tempfile.TemporaryDirectory() as directory:

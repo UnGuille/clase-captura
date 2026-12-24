@@ -170,7 +170,10 @@ def session(folder: Path, data: Path, deleted=None):
     recognition = doc.get("recognition", {})
     duration = recognition.get("audio_seconds", 0) if isinstance(recognition, dict) else 0
     state = "Texto listo" if transcript else ("Audio guardado" if owned_audio else "Sin archivos")
-    if not transcript and owned_audio and not doc.get("recorded_audio", True):
+    if not transcript and (folder / "_captura" / "captura.json").is_file() and not any(
+            (folder / name).exists() for name in ("grabacion.m4a", "grabacion.mp4", "audio.flac")):
+        state = "Por recuperar"
+    elif not transcript and owned_audio and not doc.get("recorded_audio", True):
         state = "Video sin audio"
     return {"path": str(folder), "title": title, "created": created,
         "state": state, "has_text": transcript,

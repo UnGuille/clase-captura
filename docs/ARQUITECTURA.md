@@ -30,6 +30,7 @@ flowchart LR
 ## Módulos
 
 - `ClaseCaptura.ahk`: ventanas, atajos, estado y coordinación del motor.
+- `Diseno.ahk`: colores, íconos de Windows y piezas dibujadas con GDI+ (botones, tarjetas, interruptores, pasos, panel en vivo y píldora).
 - `Sesiones.ahk`: búsqueda y gestión visual del historial, con el tema de la aplicación.
 - `Grabacion.ahk`: pantalla/región, dispositivos y selección independiente de sonido y micrófono.
 - `Actualizaciones.ahk` / `Actualizar.ps1`: comprobación diaria, descarga verificada y actualización después del cierre seguro de la interfaz.
@@ -48,9 +49,11 @@ Las mutaciones del historial se bloquean durante una grabación o trabajo del mo
 
 El actualizador sólo acepta releases estables y nombres/URLs esperados del mismo repositorio. Contrasta los digests de la API de GitHub, SHA256SUMS y los bytes descargados, repitiendo el hash antes de instalar. Un mutex por carpeta evita instalaciones simultáneas. No fuerza el cierre del proceso padre: la interfaz sólo lo inicia con tareas y ediciones terminadas, y el instalador se ejecuta después de su salida. Los checkouts de Git se excluyen; sesiones, modelos y entorno Python se conservan.
 
-La interfaz renueva un latido; si deja de recibirlo durante 60 s de tiempo despierto (una suspensión del equipo no cuenta), la grabación se guarda y termina, mientras que la transcripción continúa y se guarda en el proyecto. El motor pide a Windows que no suspenda el equipo mientras graba o transcribe.
+La interfaz renueva un latido; si deja de recibirlo durante 60 s de tiempo despierto (una suspensión del equipo no cuenta), la grabación comprueba si el proceso de la interfaz sigue abierto: si sólo está ocupado, continúa; si se cerró, se guarda y termina, y ya nada cancela ese guardado. Mientras tanto, la transcripción continúa y se guarda en el proyecto. El motor pide a Windows que no suspenda el equipo mientras graba o transcribe.
 
-La transcripción procesa el audio en bloques de unos 10 minutos cortados en el punto más silencioso, porque Whisper calcula el espectrograma de todo lo que recibe a la vez (3 h ≈ 10 GB). Cada bloque terminado se anota en `bloques.jsonl`; si el proceso de voz se cierra, el supervisor lo relanza hasta dos veces y continúa desde ahí. Cada trabajo deja `diagnostico.log` (memoria, bloques, códigos de salida explicados) y `fallo-nativo.log` (pila de Python ante un fallo nativo); `%LOCALAPPDATA%\ClaseCaptura\registro-motor.log` reúne todos los trabajos. La sustitución de archivos reintenta bloqueos breves de Windows. No equivale a una transacción de disco frente a un apagón: conserva el audio fuente y revisa los archivos parciales tras una interrupción.
+Cada pista de audio vive en su hilo y sobrevive a desconexiones: reabre el dispositivo cada segundo y rellena con silencio según un reloj común que no cuenta las suspensiones. La pantalla se graba por tramos MKV; si gdigrab falla (pantalla bloqueada) se abre otro y se unen con sus tiempos. `_captura/captura.json` describe pistas y tramos, y es lo que usan tanto el guardado normal como la acción `recover` tras un apagón.
+
+La transcripción procesa el audio en bloques de unos 10 minutos cortados en el punto más silencioso, porque Whisper calcula el espectrograma de todo lo que recibe a la vez (3 h ≈ 10 GB). Cada bloque terminado se anota en `bloques.jsonl`, dentro de la sesión, para que también un nuevo intento continúe ahí; si el proceso de voz se cierra, el supervisor lo relanza hasta dos veces y continúa desde ahí. Cada trabajo deja `diagnostico.log` (memoria, bloques, códigos de salida explicados) y `fallo-nativo.log` (pila de Python ante un fallo nativo); `%LOCALAPPDATA%\ClaseCaptura\registro-motor.log` reúne todos los trabajos. La sustitución de archivos reintenta bloqueos breves de Windows. No equivale a una transacción de disco frente a un apagón: conserva el audio fuente y revisa los archivos parciales tras una interrupción.
 
 ## Pruebas y límites
 

@@ -35,6 +35,14 @@ HEARTBEAT_LIMIT = 60
 # Cierres nativos del proceso de voz que se reanudan desde el último bloque guardado.
 MAX_CRASH_RETRIES = 2
 GLOBAL_LOG_LIMIT = 2_000_000
+# Un salto así entre dos vueltas (cada 0,25 s) sólo ocurre si el equipo se suspendió.
+PAUSE_SECONDS = 5
+# El formato WAV admite unas 12 h por pista; diez horas dejan margen.
+MAX_RECORDING_MINUTES = 600
+DISK_MARGIN = 500_000_000
+# Sin ningún avance durante este tiempo despierto, el proceso de voz se da por colgado y se reanuda.
+STALL_SECONDS = 1200
+LOW_PRIORITY = subprocess.BELOW_NORMAL_PRIORITY_CLASS if os.name == "nt" else 0
 EXIT_CODES = {
     0xC0000005: "violación de acceso en un componente nativo (CTranslate2, CUDA o un driver)",
     0xC0000409: "fallo interno de un componente nativo (desbordamiento de búfer)",
@@ -193,6 +201,22 @@ def local_model(name: str):
     return path
 
 
+def process_alive(pid):
+    if os.name != "nt" or not str(pid).isdigit() or not int(pid):
+        return False
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.restype = ctypes.c_void_p
+    kernel.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+    kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+    handle = kernel.OpenProcess(0x00100000, False, int(pid))  # SYNCHRONIZE
+    if not handle:
+        return False
+    try:
+        return kernel.WaitForSingleObject(handle, 0) == 0x102  # WAIT_TIMEOUT: sigue abierto
+    finally:
+        kernel.CloseHandle(handle)
+
+
 class Job:
     def __init__(self, request: Path):
         self.directory = request.resolve().parent
@@ -201,6 +225,7 @@ class Job:
         self.args = dict(cp["trabajo"])
         # El proceso de voz (--decode) sí se detiene si su supervisor deja de responder.
         self.child = False
+        self.saving = False
         self._beat, self._quiet, self._seen, self._orphan_logged = None, 0.0, None, False
         self.values = {"state": "working", "message": "Preparando…", "progress": -1}
         self.publish()
@@ -240,7 +265,10 @@ class Job:
     def cancelled(self):
         if (self.directory / "cancelar").exists():
             return True
-        if not self.abandoned():
+        if getattr(self, "saving", False) or not self.abandoned():
+            return False
+        # Si la app sigue abierta pero ocupada, la junta no debe cortarse.
+        if self.args.get("action") == "capture" and process_alive(self.args.get("ui_pid", "")):
             return False
         if self.child or self.args.get("action") != "transcribe":
             return True
@@ -384,8 +412,8 @@ def keep_audio(job: Job, folder: Path, pcm: Path, original: Path):
     """El proyecto conserva audio autónomo, nunca una copia del vídeo importado."""
     audio = folder / "audio.flac"
     if audio.exists():
-        if audio.resolve() == original.resolve():
-            doc = manifest(folder)
+        doc = manifest(folder)
+        if audio.resolve() == original.resolve() or doc.get("original_source") == str(original.resolve()):
             job.publish(source=str(audio), source_name=doc.get("title", audio.name))
             return
         raise ValueError("El proyecto ya tiene audio preparado. Abre el archivo como un proyecto nuevo para volver a transcribirlo.")
@@ -409,144 +437,405 @@ def recognition_hints(args):
     return {"initial_prompt": prompt or None, "hotwords": words or None}
 
 
+class CaptureClock:
+    """Tiempo grabado de verdad. Una suspensión del equipo no cuenta: así audio y pantalla siguen alineados."""
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.active, self.last, self.pauses = 0.0, time.monotonic(), 0
+
+    def tick(self):
+        """Avanza el reloj; devuelve True si hubo una pausa larga (suspensión) desde la vez anterior."""
+        with self.lock:
+            now = time.monotonic()
+            gap, self.last = now - self.last, now
+            if gap > PAUSE_SECONDS:
+                self.pauses += 1
+                return True
+            self.active += gap
+            return False
+
+    def elapsed(self):
+        with self.lock:
+            gap = time.monotonic() - self.last
+            return self.active + (gap if gap <= PAUSE_SECONDS else 0)
+
+
+class DiskError(Exception):
+    pass
+
+
 class AudioTrack(threading.Thread):
-    def __init__(self, kind: str, device_id: str, destination: Path, stop: threading.Event):
+    """Una pista que sobrevive a desconexiones: reabre el dispositivo y rellena el hueco con silencio."""
+    RATE = 48000
+
+    def __init__(self, kind: str, device_id: str, destination: Path, stop: threading.Event, clock=None, note=lambda text: None):
         super().__init__(daemon=True)
         self.kind, self.device_id, self.destination, self.stop = kind, device_id, destination, stop
-        self.ready = threading.Event()
-        self.error = None
-        self.started = 0.0
+        self.clock, self.note = clock or CaptureClock(), note
+        self.ready = threading.Event()  # Terminó el primer intento, haya salido bien o no.
+        self.error = None               # Sólo un fallo que impide seguir escribiendo la pista.
+        self.problem = ""               # Fallo pasajero del dispositivo; se sigue reintentando.
+        self.connected = False
+        self.offset = None              # Segundo de la grabación en que empieza el archivo.
         self.level = 0
+        self.quiet = False              # Silencio digital: micrófono apagado, no alguien callado.
+        self.drops = 0
+        self.output, self.frames = None, 0
+
+    def default_id(self, sc):
+        device = sc.default_speaker() if self.kind == "system" else sc.default_microphone()
+        return device.id if device is not None else ""
+
+    def open_device(self, sc):
+        """El dispositivo elegido; si ya no está (audífonos desconectados), el predeterminado del equipo."""
+        wanted = self.device_id
+        if self.kind == "system":
+            speaker = None
+            if wanted:
+                try:
+                    speaker = sc.get_speaker(wanted)
+                except (IndexError, RuntimeError):
+                    speaker = None
+            speaker = speaker or sc.default_speaker()
+            if speaker is None:
+                raise RuntimeError("No se encontró una salida de audio para grabar.")
+            return sc.get_microphone(speaker.id, include_loopback=True), speaker.id
+        device = None
+        if wanted:
+            try:
+                device = sc.get_microphone(wanted)
+            except (IndexError, RuntimeError):
+                device = None
+        device = device or sc.default_microphone()
+        if device is None:
+            raise RuntimeError("No se encontró ningún micrófono.")
+        return device, device.id
+
+    def write(self, samples):
+        try:
+            self.output.write(samples)
+        except Exception as exc:
+            raise DiskError(f"No se pudo escribir la pista de audio: {exc}") from exc
+        self.frames += len(samples)
+
+    def fill_gap(self, tolerance):
+        """Silencio para lo que no se pudo capturar, por partes para no gastar memoria."""
+        import numpy as np
+        missing = int((self.clock.elapsed() - self.offset) * self.RATE) - self.frames
+        if missing <= tolerance * self.RATE:
+            return
+        while missing > 0:
+            size = min(missing, self.RATE * 10)
+            self.write(np.zeros(size, dtype="float32"))
+            missing -= size
+
+    def record(self, sc):
+        import numpy as np
+        import soundfile as sf
+        device, current = self.open_device(sc)
+        # Un búfer de un segundo evita perder audio cuando el equipo está ocupado.
+        with device.recorder(samplerate=self.RATE, blocksize=self.RATE) as recorder:
+            if self.output is None:
+                try:
+                    self.output = sf.SoundFile(self.destination, mode="x", samplerate=self.RATE, channels=1, subtype="PCM_16", format="WAV")
+                except Exception as exc:
+                    raise DiskError(f"No se pudo crear la pista de audio: {exc}") from exc
+                self.offset = self.clock.elapsed()
+            else:
+                self.fill_gap(0)
+                self.note(f"La pista «{self.kind}» volvió a grabar.")
+            self.connected, self.problem = True, ""
+            self.ready.set()
+            count = 0
+            while not self.stop.is_set():
+                samples = recorder.record(numframes=2400)
+                mono = np.mean(samples, axis=1)
+                volume = float(np.sqrt(np.mean(mono * mono)))
+                self.level, self.quiet = min(100, int(volume * 300)), volume < 3e-5
+                self.write(mono)
+                count += 1
+                if count % 20 == 0:
+                    self.output.flush()
+                if count % 60 == 0:
+                    self.fill_gap(2)
+                    # Al conectar unos audífonos a media junta cambia el predeterminado: hay que seguirlo.
+                    latest = self.default_id(sc)
+                    if latest and latest != current and (not self.device_id or self.device_id != current):
+                        self.note(f"Cambió el dispositivo predeterminado de «{self.kind}»; se continúa con el nuevo.")
+                        return
 
     def run(self):
         try:
-            import numpy as np
-            import soundcard as sc
-            import soundfile as sf
             # Enumerar dentro de este hilo: WASAPI/COM pertenece al hilo que captura.
-            if self.kind == "system":
-                speaker = sc.get_speaker(self.device_id) if self.device_id else sc.default_speaker()
-                if speaker is None:
-                    raise RuntimeError("No se encontró una salida de audio para grabar.")
-                device = sc.get_microphone(speaker.id, include_loopback=True)
-            else:
-                device = sc.get_microphone(self.device_id) if self.device_id else sc.default_microphone()
-            if device is None:
-                raise RuntimeError("No se encontró el micrófono elegido.")
-            with device.recorder(samplerate=48000, blocksize=4800) as recorder:
-                with sf.SoundFile(self.destination, mode="x", samplerate=48000, channels=1, subtype="PCM_16", format="WAV") as output:
-                    self.started = time.monotonic()
+            import soundcard as sc
+            while not self.stop.is_set():
+                try:
+                    self.record(sc)
+                except DiskError:
+                    raise
+                except Exception as exc:
+                    if self.connected or not self.ready.is_set():
+                        self.drops += 1
+                        self.note(f"Se perdió la pista «{self.kind}» ({type(exc).__name__}: {exc}); se reintenta cada segundo.")
+                    self.problem = str(exc) or type(exc).__name__
+                    self.connected, self.level = False, 0
                     self.ready.set()
-                    count = 0
-                    while not self.stop.is_set():
-                        samples = recorder.record(numframes=2400)
-                        mono = np.mean(samples, axis=1)
-                        self.level = min(100, int(float(np.sqrt(np.mean(mono * mono))) * 300))
-                        output.write(mono)
-                        count += 1
-                        if count % 20 == 0:
-                            output.flush()
+                    self.stop.wait(1)
         except Exception as exc:
-            self.error = str(exc)
+            self.error = str(exc) or type(exc).__name__
+        finally:
+            self.connected = False
+            try:
+                if self.output is not None:
+                    if self.error is None:
+                        self.fill_gap(.25)
+                    self.output.close()
+            except Exception as exc:
+                self.error = self.error or str(exc)
             self.ready.set()
 
 
+class ScreenRecorder:
+    """Graba la pantalla por tramos: si Windows la bloquea, el audio sigue y la imagen se retoma después."""
+    def __init__(self, job: Job, raw: Path, clock: CaptureClock, note):
+        self.raw, self.clock, self.note = raw, clock, note
+        x, y, width, height = (int(job.args[k]) for k in ("x", "y", "width", "height"))
+        if width < 16 or height < 16:
+            raise ValueError("La región debe medir al menos 16 × 16 píxeles.")
+        self.arguments = [ffmpeg(), "-hide_banner", "-loglevel", "warning", "-f", "gdigrab",
+            "-framerate", job.args.get("fps", "20"), "-draw_mouse", "1", "-offset_x", str(x), "-offset_y", str(y),
+            "-video_size", f"{width}x{height}", "-i", "desktop", "-an", "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2",
+            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-pix_fmt", "yuv420p"]
+        self.log = (raw / "video.log").open("ab")
+        self.segments, self.process, self.retry_at, self.failing = [], None, 0.0, False
+        self.launched = 0.0
+
+    def start(self):
+        path = self.raw / ("pantalla.mkv" if not self.segments else f"pantalla-{len(self.segments) + 1}.mkv")
+        path.unlink(missing_ok=True)
+        self.process = subprocess.Popen([*self.arguments, str(path)], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                        stderr=self.log, creationflags=HIDDEN)
+        self.launched = time.monotonic()
+        self.segments.append({"file": path.name, "start": round(self.clock.elapsed(), 3)})
+
+    def tick(self):
+        """Devuelve True si cambió la lista de tramos."""
+        now = time.monotonic()
+        if self.process is None:
+            if now < self.retry_at:
+                return False
+            self.start()
+            return True
+        if self.process.poll() is None:
+            if self.failing and now - self.launched > 3:
+                self.failing = False
+                self.note("La pantalla volvió a grabarse.")
+            return False
+        if not self.failing:
+            self.failing = True
+            self.note(f"Se interrumpió la captura de pantalla (código {self.process.returncode}); el audio continúa y se reintenta.")
+        self.process.stdin.close()
+        self.process, self.retry_at = None, now + 2
+        # Un tramo que no llegó a escribir imagen no se conserva.
+        last = self.raw / self.segments[-1]["file"]
+        if not last.exists() or last.stat().st_size < 1024:
+            self.segments.pop()
+        return True
+
+    def stop(self):
+        process, self.process = self.process, None
+        if process is None or process.poll() is not None:
+            return
+        try:
+            process.communicate(b"q\n", timeout=20)
+        except (subprocess.TimeoutExpired, OSError):
+            # MKV se puede leer aunque FFmpeg no alcance a cerrarlo.
+            process.kill()
+            process.wait()
+            self.note("FFmpeg no cerró la pantalla a tiempo; se conserva lo grabado.")
+
+    def size(self):
+        return sum((self.raw / s["file"]).stat().st_size for s in self.segments if (self.raw / s["file"]).exists())
+
+
 def capture(job: Job):
+    import shutil
     folder = job.project(create=True)
     raw = folder / "_captura"
     raw.mkdir()
     stop = threading.Event()
-    tracks = []
-    video = None
+    clock = CaptureClock()
+    tracks, screen_recorder, capture_error, notice = [], None, None, ""
+    note = lambda text: log_event(job.directory, text)
     audio_mode = job.args.get("audio", "both")
     screen = job.args.get("screen", "1") == "1"
     if not screen and audio_mode == "none":
         raise ValueError("Elige una fuente de audio o activa la pantalla.")
-    started = time.monotonic()
-    log = (raw / "video.log").open("ab")
-    capture_error = None
+    began = dt.datetime.now()
+    title = ("Pantalla y reunión" if screen else "Grabación de audio") + " · " + began.strftime("%Y-%m-%d %H:%M")
+    manifest(folder, title=title, recorded_audio=audio_mode != "none", recorded_screen=screen)
+
+    def save_plan():
+        """Con esto basta para rehacer la grabación si el equipo se apaga a la mitad."""
+        atomic_text(raw / "captura.json", json.dumps({"schema": 1, "title": title, "screen": screen,
+            "tracks": [{"file": t.destination.name, "offset": round(t.offset or 0, 3)} for t in tracks if t.offset is not None],
+            "segments": list(screen_recorder.segments) if screen_recorder else []}, ensure_ascii=False, indent=2))
+
+    names = {"system": "el sonido del equipo", "mic": "tu micrófono"}
     try:
         if screen:
-            x, y, width, height = (int(job.args[k]) for k in ("x", "y", "width", "height"))
-            if width < 16 or height < 16:
-                raise ValueError("La región debe medir al menos 16 × 16 píxeles.")
-            video = subprocess.Popen([ffmpeg(), "-hide_banner", "-loglevel", "warning", "-f", "gdigrab",
-                "-framerate", job.args.get("fps", "20"), "-draw_mouse", "1", "-offset_x", str(x), "-offset_y", str(y),
-                "-video_size", f"{width}x{height}", "-i", "desktop", "-an", "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2",
-                "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-pix_fmt", "yuv420p", str(raw / "pantalla.mkv")],
-                stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=log, creationflags=HIDDEN)
+            screen_recorder = ScreenRecorder(job, raw, clock, note)
+            screen_recorder.start()
         for kind in ("system", "mic"):
             if audio_mode == "both" or audio_mode == kind:
-                track = AudioTrack(kind, job.args.get(kind + "_id", ""), raw / (kind + ".wav"), stop)
+                track = AudioTrack(kind, job.args.get(kind + "_id", ""), raw / (kind + ".wav"), stop, clock, note)
                 tracks.append(track)
                 track.start()
+        deadline = time.monotonic() + 15
         for track in tracks:
-            if not track.ready.wait(15) or track.error:
-                raise RuntimeError(track.error or "La entrada de audio no respondió en 15 segundos.")
-        maximum = min(240, max(1, int(job.args.get("limit", "120")))) * 60
+            track.ready.wait(max(0, deadline - time.monotonic()))
+            clock.tick()
+        if tracks and all(t.offset is None for t in tracks) and not screen:
+            raise RuntimeError("No se pudo abrir ninguna entrada de audio. "
+                               + " ".join(dict.fromkeys(t.error or t.problem or "No respondió en 15 segundos." for t in tracks)))
+        maximum = min(MAX_RECORDING_MINUTES, max(1, int(job.args.get("limit", "240")))) * 60
+        saved_offsets, silent_since, disk_checked = None, {}, 0.0
         while not (job.directory / "detener").exists() and not job.cancelled():
-            elapsed = time.monotonic() - started
+            now = time.monotonic()
+            if clock.tick():
+                note("El equipo estuvo suspendido; la grabación continúa.")
+                if screen_recorder and screen_recorder.process:
+                    # Un tramo nuevo evita que el hueco de la suspensión desfase la imagen.
+                    screen_recorder.stop()
+            elapsed = clock.elapsed()
             if elapsed >= maximum:
+                notice = f"Se alcanzó el límite de {maximum // 60} minutos. Puedes ampliarlo en Ajustes."
                 break
-            if video and video.poll() is not None:
-                raise RuntimeError("Se interrumpió la captura de pantalla. Consulta _captura/video.log.")
+            changed = screen_recorder.tick() if screen_recorder else False
+            if screen_recorder and not tracks and screen_recorder.failing and not screen_recorder.segments and elapsed > 10:
+                raise RuntimeError("No se pudo capturar la pantalla. Consulta _captura/video.log.")
             for track in tracks:
                 if track.error:
-                    raise RuntimeError("Se perdió una entrada de audio: " + track.error)
+                    raise RuntimeError("No se pudo seguir guardando el audio: " + track.error)
+            offsets = [t.offset for t in tracks]
+            if changed or offsets != saved_offsets:
+                saved_offsets = offsets
+                save_plan()
+            if now - disk_checked > 10:
+                disk_checked = now
+                # Guardar copia la imagen a un MP4: hace falta ese espacio además del margen.
+                if shutil.disk_usage(raw).free < DISK_MARGIN + (screen_recorder.size() if screen_recorder else 0):
+                    notice = "Quedaba poco espacio en el disco; la grabación se detuvo y se guardó."
+                    note(notice)
+                    break
+            warnings = []
+            for track in tracks:
+                if not track.connected:
+                    warnings.append(f"Sin conexión con {names[track.kind]}; se reintenta.")
+                    silent_since.pop(track.kind, None)
+                elif not track.quiet:
+                    silent_since.pop(track.kind, None)
+                elif now - silent_since.setdefault(track.kind, now) > 20 and track.kind == "mic":
+                    warnings.append("No se oye tu micrófono.")
+            if screen_recorder and screen_recorder.failing:
+                warnings.append("La pantalla está bloqueada; el audio continúa.")
             job.publish(state="recording", message="Grabando · pulsa Detener para guardar", seconds=int(elapsed),
-                        level=max((t.level for t in tracks), default=0),
-                        level_system=next((t.level for t in tracks if t.kind == "system"), 0),
-                        level_mic=next((t.level for t in tracks if t.kind == "mic"), 0))
+                        level=max((t.level for t in tracks), default=0), live_warning=" ".join(warnings),
+                        level_system=next((t.level for t in tracks if t.kind == "system"), -1),
+                        level_mic=next((t.level for t in tracks if t.kind == "mic"), -1))
             time.sleep(.25)
     except Exception as exc:
         capture_error = exc
+        note(f"La grabación se detuvo por un fallo; se guarda lo capturado. {type(exc).__name__}: {exc}")
     finally:
+        # Desde aquí sólo se guarda: cerrar la ventana ya no puede cancelar el trabajo.
+        job.saving = True
         stop.set()
         for track in tracks:
-            track.join(8)
-        if video and video.poll() is None:
-            try:
-                video.communicate(b"q\n", timeout=20)
-            except subprocess.TimeoutExpired:
-                video.kill()
-                video.wait()
-                capture_error = capture_error or RuntimeError("FFmpeg no pudo cerrar el vídeo. Se conservan las pistas temporales.")
-        log.close()
-    if any(t.is_alive() for t in tracks):
-        raise RuntimeError("Una entrada de audio no se cerró. Se conservaron las pistas en _captura.")
+            if track.ident is not None:
+                track.join(8)
+        if screen_recorder:
+            screen_recorder.stop()
+            screen_recorder.log.close()
+    save_plan()
+    job.publish(live_warning="", level=0)
+    if not any(t.offset is not None for t in tracks) and not (screen_recorder and screen_recorder.segments):
+        raise capture_error or RuntimeError("No se llegó a grabar nada. Revisa el micrófono y el sonido del equipo.")
+    missing = [names[t.kind] for t in tracks if t.offset is None]
+    if missing:
+        notice = (notice + " No se pudo grabar " + " ni ".join(missing) + ".").strip()
     if capture_error:
-        raise capture_error
-    for track in tracks:
-        if track.error:
-            raise RuntimeError(track.error)
-    # Detener, cancelar o cerrar la interfaz conservan y finalizan lo ya grabado.
+        notice = (notice + f" La grabación se interrumpió, pero se guardó lo capturado. {capture_error}").strip()
+    build_recording(job, folder, notice)
+
+
+def readable(path: Path, stream: str):
+    """Un tramo cortado a la fuerza puede no tener ni un cuadro o muestra que leer."""
+    if not path.is_file() or path.stat().st_size < 1024:
+        return False
+    return subprocess.run([ffmpeg(), "-v", "error", "-nostdin", *(["-ignore_length", "1"] if path.suffix == ".wav" else []),
+        "-i", str(path), "-map", f"0:{stream}:0", "-frames:" + stream, "1", "-f", "null", "-"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=HIDDEN).returncode == 0
+
+
+def build_recording(job: Job, folder: Path, notice=""):
+    """Unir las pistas de _captura. Sirve igual al detener que al recuperar tras un apagón."""
+    raw = folder / "_captura"
+    plan = json.loads((raw / "captura.json").read_text(encoding="utf-8"))
+    job.saving = True
     (job.directory / "cancelar").unlink(missing_ok=True)
-    (job.directory / "latido").touch()
     job.publish(state="working", message="Guardando la grabación…", progress=-1)
+    tracks = [t for t in plan["tracks"] if readable(raw / Path(t["file"]).name, "a")]
+    segments = [s for s in plan["segments"] if readable(raw / Path(s["file"]).name, "v")]
+    if not tracks and not segments:
+        raise RuntimeError("La grabación no contiene audio ni imagen que se puedan leer. Sus archivos siguen en _captura.")
     command = []
-    if screen:
-        command += ["-i", str(raw / "pantalla.mkv")]
+    if segments:
+        lines = ["ffconcat version 1.0"]
+        for index, segment in enumerate(segments):
+            lines.append(f"file '{Path(segment['file']).name}'")
+            if index + 1 < len(segments):
+                # Tras un hueco, la última imagen se queda fija hasta el siguiente tramo.
+                length = max(.1, segments[index + 1]["start"] - segment["start"])
+                lines += [f"outpoint {length:.3f}", f"duration {length:.3f}"]
+        atomic_text(raw / "pantalla.ffconcat", "\n".join(lines) + "\n")
+        command += ["-itsoffset", f"{segments[0]['start']:.3f}", "-f", "concat", "-safe", "0", "-i", str(raw / "pantalla.ffconcat")]
     for track in tracks:
-        command += ["-i", str(track.destination)]
+        # Tras un apagón la cabecera WAV no indica el tamaño real.
+        command += ["-ignore_length", "1", "-i", str(raw / Path(track["file"]).name)]
     if tracks:
-        first = 1 if screen else 0
-        filters = "".join(f"[{first+i}:a]adelay={round(max(0, track.started-started)*1000)}:all=1[d{i}];"
-                          for i, track in enumerate(tracks))
+        first = 1 if segments else 0
+        filters = "".join(f"[{first+i}:a]adelay={round(max(0, track['offset'])*1000)}:all=1[d{i}];" for i, track in enumerate(tracks))
         filters += "".join(f"[d{i}]" for i in range(len(tracks)))
         filters += f"amix=inputs={len(tracks)}:duration=longest:normalize=1,alimiter=limit=0.95[a]"
         command += ["-filter_complex", filters]
-    if screen:
+    if segments:
         command += ["-map", "0:v:0", "-c:v", "copy"]
     if tracks:
         command += ["-map", "[a]", "-c:a", "aac", "-b:a", "160k"]
-    result = folder / ("grabacion.mp4" if screen else "grabacion.m4a")
-    if screen:
+    result = folder / ("grabacion.mp4" if segments else "grabacion.m4a")
+    temporary = folder / ("guardando" + result.suffix)
+    if segments:
         command += ["-movflags", "+faststart"]
-    run_ffmpeg(job, command + [str(result)], "Guardar grabación")
-    title=("Pantalla y reunión" if screen else "Grabación de audio") + " · " + dt.datetime.now().strftime("%Y-%m-%d %H:%M")
-    manifest(folder, source=str(result), title=title, recorded_audio=bool(tracks), recorded_screen=screen)
+    try:
+        run_ffmpeg(job, ["-y", *command, str(temporary)], "Guardar grabación")
+        replace_file(temporary, result, 15.0)
+    finally:
+        temporary.unlink(missing_ok=True)
+    manifest(folder, source=str(result), title=plan["title"], recorded_audio=bool(tracks), recorded_screen=bool(segments))
     # Se conservan las pistas originales: permiten rehacer mezcla o recuperar un fallo.
-    job.publish(state="done", message="Grabación guardada. Ya puedes transcribirla." if tracks else "Video guardado sin audio. No contiene una pista para transcribir.", source=str(result), progress=100)
+    job.publish(state="done", source=str(result), progress=100, warning=notice,
+                message="Grabación guardada. Ya puedes transcribirla." if tracks else "Video guardado sin audio. No contiene una pista para transcribir.")
+
+
+def recover(job: Job):
+    """Terminar una grabación que quedó a medias por un apagón o un cierre inesperado."""
+    folder = job.project()
+    if not (folder / "_captura" / "captura.json").is_file():
+        raise ValueError("Esta sesión no tiene una grabación pendiente de recuperar.")
+    if (folder / "grabacion.mp4").exists() or (folder / "grabacion.m4a").exists():
+        raise ValueError("Esta grabación ya está guardada.")
+    build_recording(job, folder, "Se recuperó una grabación que no había terminado de guardarse.")
 
 
 def timestamp(seconds: float, srt=False):
@@ -659,23 +948,27 @@ def block_bounds(audio, block_seconds=BLOCK_SECONDS, search_seconds=BLOCK_SEARCH
     return bounds
 
 
-def load_checkpoint(path: Path, bounds, settings):
-    """Bloques ya transcritos por un intento anterior con los mismos ajustes; descarta una línea a medias."""
+def load_checkpoint(path: Path, total: int, settings):
+    """Bloques ya transcritos con los mismos ajustes; descarta una línea a medias.
+
+    Se aceptan los cortes guardados aunque el audio se haya vuelto a leer: lo que sigue se corta desde el último.
+    """
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
     except (FileNotFoundError, UnicodeDecodeError):
         return []
-    done = []
+    done, end = [], 0
     for line in lines:
         try:
             item = json.loads(line)
-        except ValueError:
+            first, last = item["bounds"]
+        except (ValueError, KeyError, TypeError):
             break
-        index = len(done)
-        if (index >= len(bounds) or item.get("index") != index or item.get("bounds") != list(bounds[index])
+        if (item.get("index") != len(done) or first != end or not first < last <= total or item.get("total") != total
                 or item.get("settings") != settings or not isinstance(item.get("segments"), list)):
             break
         done.append(item)
+        end = last
     if len(done) != len(lines):
         # Dejar el archivo sólo con lo válido antes de seguir añadiendo bloques.
         atomic_text(path, "".join(json.dumps(x, ensure_ascii=False) + "\n" for x in done))
@@ -702,11 +995,14 @@ def decode(job: Job, device: str):
     use_vad = job.args.get("vad", "1") != "0"
     options = dict(beam_size=5, condition_on_previous_text=False, word_timestamps=True, **recognition_hints(job.args))
     duration = len(audio) / 16000
-    bounds = block_bounds(audio)
     settings = {"model": model_name, "language": requested, "vad": use_vad,
                 "context": job.args.get("context", ""), "vocabulary": job.args.get("vocabulary", "")}
     checkpoint = Path(job.args.get("checkpoint") or job.directory / "bloques.jsonl")
-    done = load_checkpoint(checkpoint, bounds, settings)
+    done = load_checkpoint(checkpoint, len(audio), settings)
+    bounds = [tuple(b["bounds"]) for b in done]
+    resumed = bounds[-1][1] if bounds else 0
+    if resumed < len(audio):
+        bounds += [(resumed + a, resumed + b) for a, b in block_bounds(audio[resumed:])]
     # En «auto» el idioma se detecta en el primer bloque con voz y se mantiene en toda la reunión.
     language = None if requested == "auto" else requested
     if language is None:
@@ -720,6 +1016,13 @@ def decode(job: Job, device: str):
         log_event(job.directory, f"Reanudando en {device}: {len(done)} de {len(bounds)} bloques ya estaban guardados "
                                  f"(hasta {timestamp(bounds[len(done) - 1][1] / 16000)}).")
     log_event(job.directory, f"Audio de {timestamp(duration)} en {len(bounds)} bloques · modelo {model_name} · {device} · {memory_status()}")
+    began = time.monotonic()
+
+    def remaining(position):
+        """Segundos que faltan según el ritmo real de este equipo; -1 mientras no hay datos."""
+        advanced, spent = position - resumed / 16000, time.monotonic() - began
+        return int(spent / advanced * max(0, duration - position)) if advanced >= 30 and spent >= 5 else -1
+
     partial = folder / "transcripcion-parcial.jsonl"
     with partial.open("w", encoding="utf-8") as stream, checkpoint.open("a", encoding="utf-8") as saved:
         for item in segments:
@@ -756,17 +1059,17 @@ def decode(job: Job, device: str):
                 stream.flush()
                 job.publish(message=f"Transcribiendo en {device.upper()} · {timestamp(item['end'])} / {timestamp(duration)} · "
                                     f"{(detected or '').upper()}" + (f" · {label}" if label else ""),
-                    progress=min(99, int(item["end"] / max(1, duration) * 100)))
+                    progress=min(99, int(item["end"] / max(1, duration) * 100)), eta=remaining(item["end"]))
             if language is None and found:
                 language = info.language
             segments += found
             retained_total += retained
             retried_any = retried_any or retried
-            saved.write(json.dumps({"index": index, "bounds": [first, last], "settings": settings, "language": info.language,
+            saved.write(json.dumps({"index": index, "bounds": [first, last], "total": len(audio), "settings": settings, "language": info.language,
                                     "retained": retained, "retried": bool(retried), "segments": found}, ensure_ascii=False) + "\n")
             saved.flush()
             os.fsync(saved.fileno())
-            job.publish(progress=min(99, int(last / max(1, len(audio)) * 100)))
+            job.publish(progress=min(99, int(last / max(1, len(audio)) * 100)), eta=remaining(last / 16000))
             log_event(job.directory, f"Termina {label or 'bloque único'}: {len(found)} frases · {memory_status()}")
             del piece, result
             gc.collect()
@@ -794,7 +1097,8 @@ def transcribe(job: Job):
     if (folder / "transcripcion.json").exists():
         raise ValueError("Este proyecto ya tiene transcripción. Abre el archivo otra vez para crear otro proyecto sin sobrescribir tus ediciones.")
     keep_audio(job, folder, audio_pcm, source)
-    checkpoint = job.directory / "bloques.jsonl"
+    # En la sesión y no en el trabajo: «Volver a intentar» continúa donde se quedó.
+    checkpoint = folder / "bloques.jsonl"
     job.args.update(project=str(folder), source=str(source.resolve()), audio_pcm=str(audio_pcm), checkpoint=str(checkpoint))
     devices = ["cuda", "cpu"] if job.args.get("device", "auto") == "auto" else [job.args["device"]]
     log_event(job.directory, f"Transcribir «{source.name}» ({timestamp(audio_pcm.stat().st_size / 64000)}) · "
@@ -817,12 +1121,25 @@ def transcribe(job: Job):
         (child_dir / "latido").touch()
         log = (child_dir / "motor.log").open("ab")
         process = subprocess.Popen([sys.executable, str(Path(__file__)), str(child_dir / "peticion.ini"), "--decode", device],
-            stdout=log, stderr=log, creationflags=HIDDEN)
-        last_message = ""
+            stdout=log, stderr=log, creationflags=HIDDEN | LOW_PRIORITY)
+        last_message, quiet, seen, mark, stalled = "", 0.0, time.monotonic(), None, False
         try:
             while process.poll() is None:
                 job.check()
                 (child_dir / "latido").touch()
+                now = time.monotonic()
+                gap, seen = now - seen, now
+                try:
+                    latest = (child_dir / "estado.ini").stat().st_mtime_ns
+                except OSError:
+                    latest = mark
+                if latest != mark:
+                    mark, quiet = latest, 0.0
+                elif gap <= PAUSE_SECONDS:
+                    quiet += gap
+                if quiet > STALL_SECONDS:
+                    stalled = True
+                    break
                 status = configparser.ConfigParser(interpolation=None)
                 try:
                     status.read(child_dir / "estado.ini", encoding="utf-16")
@@ -830,6 +1147,7 @@ def transcribe(job: Job):
                     last_message = status.get("estado", "message", fallback=last_message)
                     job.publish(message=status.get("estado", "message", fallback="Cargando modelo…"),
                         progress=status.get("estado", "progress", fallback="-1"),
+                        eta=status.get("estado", "eta", fallback="-1"),
                         warning=" ".join(x for x in (warning, child_warning) if x))
                 except (OSError, configparser.Error):
                     pass
@@ -847,6 +1165,7 @@ def transcribe(job: Job):
             report = json.loads((child_dir / "reconocimiento.json").read_text(encoding="utf-8"))
             atomic_text(folder / "reconocimiento.json", json.dumps(report, ensure_ascii=False, indent=2))
             manifest(folder, recognition=report)
+            checkpoint.unlink(missing_ok=True)
             warnings = " ".join(x for x in (warning, report.get("warning", "")) if x)
             job.publish(state="done", message=f"Transcripción lista · {device.upper()} · {len(segments)} frases · audio {timestamp(report['audio_seconds'])}",
                 progress=100, warning=warnings, audio_seconds=report["audio_seconds"],
@@ -863,6 +1182,9 @@ def transcribe(job: Job):
         # Sin estado final el proceso no llegó a informar: se cerró por un fallo nativo, memoria o fuerza externa.
         crashed = state not in ("error", "cancelled")
         detail = status.get("estado", "message", fallback="")
+        if stalled:
+            crashed = True
+            log_event(job.directory, f"El proceso de voz en {device} llevaba {STALL_SECONDS // 60} min sin avanzar; se reinicia.")
         if crashed:
             detail = (f"El proceso de transcripción se cerró de forma inesperada ({exit_text}). "
                       f"Último estado: {last_message or 'cargando el modelo'}.")
@@ -880,6 +1202,8 @@ def transcribe(job: Job):
             job.publish(message=f"El proceso de voz se cerró ({exit_text}). Reanudando desde el último bloque guardado · intento {crashes + 1}…",
                         warning=" ".join(x for x in (warning, "Hubo un cierre inesperado y se reanudó; revisa diagnostico.log si se repite.") if x))
             continue
+        if checkpoint.exists() and checkpoint.stat().st_size:
+            detail += " Lo ya transcrito está guardado: al volver a intentar continuará desde ahí. Si se repite, elige una calidad más rápida en Ajustes."
         raise RuntimeError(detail + f" Detalles para depurar: {job.directory / 'diagnostico.log'}")
 
 
@@ -1162,7 +1486,7 @@ def main():
         faulthandler.enable(file=_fault_log, all_threads=True)
     except OSError:
         pass
-    if action in ("capture", "transcribe", "download", "notes", "polish") or args.decode:
+    if action in ("capture", "recover", "transcribe", "download", "notes", "polish") or args.decode:
         try:
             keep_awake(display=action == "capture" and job.args.get("screen", "1") == "1")
         except (OSError, AttributeError):
@@ -1194,7 +1518,7 @@ def main():
             job.check()
             job.publish(state="done", message=f"«{model}» ya está disponible. Pulsa Transcribir para continuar sin internet.", progress=100)
         else:
-            {"capture": capture, "transcribe": transcribe, "notes": notes, "save": save_edits,
+            {"capture": capture, "recover": recover, "transcribe": transcribe, "notes": notes, "save": save_edits,
              "preview": preview, "inspect": inspect, "polish": polish, "apply_polish": apply_polish}[action](job)
     except NoSpeech as exc:
         log_event(job.directory, f"«{action}» sin voz: {exc}")
