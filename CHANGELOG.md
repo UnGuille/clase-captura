@@ -1,5 +1,19 @@
 # Cambios
 
+## 0.3.0 — 2026-12-24
+
+- Nuevo diseño con los colores de Galia Studio: íconos en todas las acciones, tres pasos a la vista (graba, pásalo a texto, lee y comparte), panel en vivo con tiempo y niveles, y porcentaje con el tiempo que falta.
+- Al abrir la app se ve el panel, no sólo el micrófono. Al grabar, el micrófono se vuelve una píldora con el tiempo y un botón para detener.
+- Captura ya no te quita el teclado mientras escribes en otro programa: sus ventanas sólo toman el foco si haces clic o pasas el mouse por ellas.
+- Grabar pregunta sólo tres cosas (la reunión, mi voz, mi pantalla); elegir aparatos queda en opciones. Botones para copiar el texto, abrirlo en Word o ver la carpeta.
+- Una junta ya no se pierde si se desconecta un audífono o micrófono: la pista se reconecta y el hueco queda en silencio, sin desfase. Si conectas audífonos a media junta, los sigue.
+- Si Windows bloquea la pantalla, el audio continúa y la imagen se retoma después.
+- Una PC sin micrófono graba el sonido de la reunión en lugar de fallar.
+- Ante cualquier fallo, poco disco o el cierre de la app se guarda lo grabado. Tras un apagón aparece «Recuperar grabación».
+- Una interfaz ocupada ya no corta la grabación al minuto, y cerrarla ya no cancela el guardado de una junta larga.
+- «Volver a intentar» continúa la transcripción donde se quedó. Si el proceso de voz se cuelga, se reinicia solo.
+- La transcripción corre con prioridad baja para no trabar la PC. El límite de grabación llega a 10 horas.
+
 ## 0.2.2 — 2026-12-16
 
 - Juntas de hasta 3 horas o más: la transcripción avanza por bloques de unos 10 minutos cortados en silencios. La memoria ya no crece con la duración (antes 3 h pedían ~10 GB sólo para preparar el audio y el proceso se cerraba).
