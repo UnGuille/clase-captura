@@ -10,7 +10,7 @@ $distribution = Join-Path $projectRoot 'dist'
 [void][IO.Directory]::CreateDirectory($distribution)
 & (Join-Path $PSScriptRoot 'crear_icono.ps1')
 # Lista explícita: nunca empaquetar un checkout completo ni sus datos locales.
-$allowedFiles = @('ClaseCaptura.ahk','Sesiones.ahk','Grabacion.ahk','Actualizaciones.ahk','Actualizar.ps1','motor.py','historial.py','preparar.py','Instalar.ps1','Iniciar.ps1','Iniciar.cmd','runtime.json','requirements.txt','VERSION','README.md','LICENSE','THIRD_PARTY_NOTICES.md')
+$allowedFiles = @('ClaseCaptura.ahk','Diseno.ahk','Sesiones.ahk','Grabacion.ahk','Actualizaciones.ahk','Actualizar.ps1','motor.py','historial.py','preparar.py','Instalar.ps1','Iniciar.ps1','Iniciar.cmd','runtime.json','requirements.txt','VERSION','README.md','LICENSE','THIRD_PARTY_NOTICES.md')
 foreach ($name in $allowedFiles) { Copy-Item -LiteralPath (Join-Path $projectRoot $name) -Destination (Join-Path $stage $name) }
 foreach ($name in @('assets','docs')) { Copy-Item -LiteralPath (Join-Path $projectRoot $name) -Destination (Join-Path $stage $name) -Recurse }
 $zipPath = Join-Path $distribution ("Captura-$Version-portable-x64.zip")

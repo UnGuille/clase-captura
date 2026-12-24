@@ -7,27 +7,30 @@
         if this.Busy()
             return
         if IsObject(this.recordingWindow) {
-            this.recordingWindow.Show()
+            this.Reveal(this.recordingWindow)
             return
         }
         this.ShowMain()
-        g := Gui("+AlwaysOnTop +Resize +MinSize480x618 +Owner" this.main.Hwnd,"Grabar una reunión · Captura")
+        g := Gui("+AlwaysOnTop -MaximizeBox +Owner" this.main.Hwnd,"Grabar · Captura")
         this.recordingWindow := g,this.Dark(g)
         this.recordChosenRegion := this.cfg["region"]
-        heading := g.AddText("x20 y18 w480 h30","¿Qué quieres grabar?")
-        heading.SetFont("s16 bold")
-        this.recordScreen := g.AddCheckbox("x20 y72 w480 h28 Checked" this.cfg["screen"],"Pantalla y audio (se guarda como video MP4)")
-        description := g.AddText("x20 y108 w480 h40 cAAAAAA","Deja Pantalla desactivada para guardar sólo audio. Funciona con el sonido de Teams, Google Meet, Zoom y otras aplicaciones.")
-        this.recordSystem := g.AddCheckbox("x20 y162 w480 h28 Checked" (this.cfg["audio"] = "both" || this.cfg["audio"] = "system"),"Sonido de la reunión / del equipo")
-        this.recordMic := g.AddCheckbox("x20 y200 w480 h28 Checked" (this.cfg["audio"] = "both" || this.cfg["audio"] = "mic"),"Incluir mi micrófono")
-        micLabel := g.AddText("x20 y248 w480 h22","Micrófono")
+        g.AddText("x20 y18 w440 h30","¿Qué quieres grabar?").SetFont("s16 bold")
+        refresh := (*) => this.RefreshRecording()
+        this.recordSystem := this.Switch(g,"La reunión","Todo lo que suena: Teams, Meet, Zoom, un video…","speaker",20,64,440,64,this.cfg["audio"] = "both" || this.cfg["audio"] = "system",refresh)
+        this.recordMic := this.Switch(g,"Mi voz","Lo que dices por el micrófono","mic",20,136,440,64,this.cfg["audio"] = "both" || this.cfg["audio"] = "mic",refresh)
+        this.recordScreen := this.Switch(g,"Mi pantalla","Guarda también un video; ocupa más espacio","screen",20,208,440,64,this.cfg["screen"],refresh)
+        this.recordHint := g.AddText("x20 y286 w440 h40 cAAAAAA","")
+        ; Lo de siempre funciona sin tocar nada; elegir aparatos queda a un clic.
+        this.recordMore := this.Button(g,"Elegir micrófono, bocina o pantalla","down",20,330,440,32,(*) => this.ToggleRecordingOptions(),"0F0F0F")
+        before := this.SettingsSnapshot(g)
+        g.AddText("x20 y376 w440 h20 cAAAAAA","Micrófono")
         mic := this.DeviceOptions("microfonos")
         this.recordMicIds := mic.ids
-        this.recordMicDevice := g.AddDropDownList("x20 y276 w480 Choose1",mic.names)
-        speakerLabel := g.AddText("x20 y318 w480 h22","Salida donde escuchas la reunión")
+        this.recordMicDevice := g.AddDropDownList("x20 y398 w440 Choose1",mic.names)
+        g.AddText("x20 y436 w440 h20 cAAAAAA","Dónde escuchas la reunión (bocinas o audífonos)")
         speakers := this.DeviceOptions("salidas")
         this.recordSystemIds := speakers.ids
-        this.recordSystemDevice := g.AddDropDownList("x20 y346 w480 Choose1",speakers.names)
+        this.recordSystemDevice := g.AddDropDownList("x20 y458 w440 Choose1",speakers.names)
         for i,id in mic.ids
             if id = this.cfg["mic_id"]
                 this.recordMicDevice.Choose(i)
@@ -37,24 +40,32 @@
         screens := []
         Loop MonitorGetCount()
             screens.Push("Pantalla " A_Index)
-        this.recordMonitor := g.AddDropDownList("x20 y398 w190 Choose1",screens)
+        this.recordRegion := g.AddText("x20 y496 w440 h20 cAAAAAA",this.cfg["region"] = "" ? "Pantalla completa" : "Región: " this.cfg["region"])
+        this.recordMonitor := g.AddDropDownList("x20 y520 w140 Choose1",screens)
         try this.recordMonitor.Choose(Min(Integer(this.cfg["monitor"]),screens.Length))
-        region := this.Button(g,"Elegir región","",224,394,138,32,(*) => this.ChooseRecordingRegion())
-        full := this.Button(g,"Todo el monitor","",376,394,124,32,(*) => (this.recordChosenRegion := "",this.recordRegion.Text := "Pantalla completa"))
-        this.recordRegion := g.AddText("x20 y438 w480 h22 cAAAAAA",this.cfg["region"] = "" ? "Pantalla completa" : "Región: " this.cfg["region"])
-        this.recordHint := g.AddText("x20 y478 w480 h66 cAAAAAA","Elige la misma salida que usas en la reunión. Tu micrófono se grabará aunque esté silenciado en la llamada. Al terminar podrás transcribir el audio.")
-        this.recordStart := this.Button(g,"Comenzar grabación","mic",20,558,306,40,(*) => this.ConfirmRecording(),"FF0033")
-        devices := this.Button(g,"Buscar dispositivos","",340,558,160,40,(*) => this.FindRecordingDevices())
-        this.recordScreen.OnEvent("Click",(*) => this.RefreshRecording())
-        this.recordMic.OnEvent("Click",(*) => this.RefreshRecording())
-        this.recordSystem.OnEvent("Click",(*) => this.RefreshRecording())
-        this.recordMonitor.OnEvent("Change",(*) => (this.recordChosenRegion := "",this.recordRegion.Text := "Pantalla completa"))
+        region := this.Button(g,"Elegir una parte","region",170,517,150,32,(*) => this.ChooseRecordingRegion())
+        full := this.Button(g,"Toda","full",330,517,130,32,(*) => (this.recordChosenRegion := "",this.recordRegion.Text := "Pantalla completa"))
+        devices := this.Button(g,"Buscar aparatos recién conectados","refresh",20,560,440,32,(*) => this.FindRecordingDevices())
         this.recordRegionButtons := [region,full]
-        g.OnEvent("Size",(guiObj,mm,w,h) => (heading.Move(20,18,w-40,30),description.Move(20,108,w-40,40),this.recordScreen.Move(20,72,w-40,28),this.recordSystem.Move(20,162,w-40,28),this.recordMic.Move(20,200,w-40,28),micLabel.Move(20,248,w-40,22),speakerLabel.Move(20,318,w-40,22),this.recordMicDevice.Move(20,276,w-40),this.recordSystemDevice.Move(20,346,w-40),this.recordRegion.Move(20,438,w-40,22),this.recordHint.Move(20,478,w-40,Max(60,h-556)),this.MoveControl(this.recordStart,20,h-60,w-214,40),this.MoveControl(devices,w-180,h-60,160,40)))
-        g.OnEvent("Size",(guiObj,mm,w,h) => (this.recordMonitor.Move(20,398,(w-60)/3),this.MoveControl(region,30+(w-60)/3,394,(w-60)/3,32),this.MoveControl(full,40+2*(w-60)/3,394,(w-60)/3,32)))
+        this.recordOptions := [],this.recordOptionsShown := false
+        for hwnd,control in g
+            if !before.Has(hwnd)
+                this.recordOptions.Push(control),control.Visible := false
+        this.recordStart := this.Button(g,"Empezar a grabar","mic",20,376,440,44,(*) => this.ConfirmRecording(),"FF0033")
+        this.recordMonitor.OnEvent("Change",(*) => (this.recordChosenRegion := "",this.recordRegion.Text := "Pantalla completa"))
         g.OnEvent("Close",(*) => g.Hide()),g.OnEvent("Escape",(*) => g.Hide())
-        this.ThemeControls(g),g.Show("w520 h618")
+        this.ThemeControls(g),this.Reveal(g,"w480 h440")
         this.RefreshRecording()
+    }
+
+    ToggleRecordingOptions() {
+        this.recordOptionsShown := !this.recordOptionsShown
+        for control in this.recordOptions
+            control.Visible := this.recordOptionsShown
+        this.recordStart.Move(20,this.recordOptionsShown ? 610 : 376)
+        this.SetButton(this.recordMore,this.recordOptionsShown ? "Ocultar opciones" : "Elegir micrófono, bocina o pantalla",,this.recordOptionsShown ? "up" : "down")
+        this.WindowRect(this.recordingWindow,&x,&y,&w,&h)
+        this.Place(this.recordingWindow,x,y,480,this.recordOptionsShown ? 674 : 440)
     }
 
     RefreshRecording() {
@@ -62,10 +73,11 @@
         this.recordSystemDevice.Enabled := this.recordSystem.Value
         this.recordMonitor.Enabled := this.recordScreen.Value
         for control in this.recordRegionButtons
-            control.Enabled := this.recordScreen.Value
-        this.recordStart.Enabled := this.recordScreen.Value || this.recordMic.Value || this.recordSystem.Value
-        this.SetButton(this.recordStart,"Comenzar grabación",this.recordStart.Enabled ? "FF0033" : "272727")
-        this.recordHint.Text := this.recordSystem.Value || this.recordMic.Value ? "Elige la misma salida que usas en la reunión. Tu micrófono se grabará aunque esté silenciado en la llamada. Al terminar podrás transcribir el audio." : "Se guardará video sin sonido. Activa el sonido del equipo o tu micrófono si quieres obtener una transcripción."
+            this.Enable(control,this.recordScreen.Value)
+        sound := this.recordSystem.Value || this.recordMic.Value
+        this.Enable(this.recordStart,sound || this.recordScreen.Value)
+        this.recordHint.Text := sound ? (this.recordMic.Value ? "Tu voz se graba aunque te silencies en la llamada. Avisa a los demás que estás grabando." : "Avisa a los demás que estás grabando.")
+            : this.recordScreen.Value ? "Será un video sin sonido: no se podrá pasar a texto." : "Enciende al menos una opción para empezar."
     }
 
     ReadRecordingChoices() {

@@ -11,16 +11,16 @@ Aplicación de escritorio para Windows, pensada para reuniones de requisitos, en
 
 **[Descargar instalador para Windows](https://github.com/UnGuille/clase-captura/releases/latest/download/Captura-Setup-x64.exe)** · [Todas las descargas](https://github.com/UnGuille/clase-captura/releases/latest) · [Guía de uso](docs/USO.md) · [Arquitectura](docs/ARQUITECTURA.md) · [Pruebas](PRUEBAS.md)
 
-![Panel compacto de Captura](docs/images/panel.png)
+![Panel de Captura](docs/images/panel.png) ![Grabando una junta](docs/images/grabando.png)
 
 Ventana real de la aplicación con datos ficticios, capturada en la prueba automatizada de Windows.
 
 ## Instalar
 
 1. Descarga [**Captura-Setup-x64.exe**](https://github.com/UnGuille/clase-captura/releases/latest/download/Captura-Setup-x64.exe) y ejecútalo. Se instala para tu usuario, con acceso directo en Inicio. No necesitas cuenta de GitHub.
-2. Abre **Captura**. Pulsa el pequeño micrófono del borde para desplegar el panel.
+2. Abre **Captura**. Verás el panel con los tres pasos; al ocultarlo queda un micrófono en el borde.
 3. En el primer uso pulsa **Preparar**: obtiene lo necesario para grabar y transcribir. No necesitas instalar AutoHotkey ni Python manualmente.
-4. Pulsa **Grabar**, elige pantalla y fuentes de audio, o suelta un archivo en el panel. Al terminar, pulsa **Transcribir**.
+4. Pulsa **Grabar**, elige qué quieres grabar, o suelta un archivo en el panel. Al terminar, pulsa **Pasar a texto**.
 
 La preparación inicial requiere internet, espacio en disco y puede descargar cientos de MB o varios GB según el modelo. Después, el reconocimiento se ejecuta localmente. Las notas con Ollama son opcionales y se preparan por separado.
 
@@ -32,6 +32,7 @@ La preparación inicial requiere internet, espacio en disco y puede descargar ci
 
 - **Grabar una reunión:** pantalla completa o región, sonido de la reunión y micrófono seleccionables por separado. Con pantalla se guarda MP4; sin ella, M4A.
 - **Teams, Google Meet y Zoom:** se captura lo que suena en la salida elegida, incluidos auriculares. Usa el mismo dispositivo que en la reunión; no requiere conectarse a sus cuentas.
+- **Aguantar juntas largas:** hasta 10 horas de grabación. Si se desconecta un audífono, se bloquea la pantalla o se apaga la PC, lo grabado se conserva y se puede recuperar.
 - **Importar medios:** MP4, MKV, MOV, WebM, MP3, WAV, M4A, FLAC y otros formatos leídos por FFmpeg. Arrastra uno o varios archivos; sólo se extrae su audio.
 - **Transcribir localmente:** faster-whisper, idioma automático, vocabulario contextual, CPU y reintento automático si NVIDIA falla.
 - **Revisar y exportar:** editar frases, escuchar fragmentos y guardar TXT, SRT, JSON, Markdown o Word. Los tiempos son aproximados.

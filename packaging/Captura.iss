@@ -46,8 +46,8 @@ Name: "desktopicon"; Description: "Crear un acceso directo en el escritorio"; Fl
 Source: "{#PackageRoot}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\Captura"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -STA -WindowStyle Hidden -ExecutionPolicy Bypass -File ""{app}\Iniciar.ps1"""; WorkingDir: "{app}"; IconFilename: "{app}\assets\captura.ico"
-Name: "{autodesktop}\Captura"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -STA -WindowStyle Hidden -ExecutionPolicy Bypass -File ""{app}\Iniciar.ps1"""; WorkingDir: "{app}"; IconFilename: "{app}\assets\captura.ico"; Tasks: desktopicon
+Name: "{group}\Captura"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -STA -WindowStyle Hidden -ExecutionPolicy Bypass -File ""{app}\Iniciar.ps1"""; WorkingDir: "{app}"; IconFilename: "{app}\assets\captura.ico"; Flags: runminimized
+Name: "{autodesktop}\Captura"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -STA -WindowStyle Hidden -ExecutionPolicy Bypass -File ""{app}\Iniciar.ps1"""; WorkingDir: "{app}"; IconFilename: "{app}\assets\captura.ico"; Tasks: desktopicon; Flags: runminimized
 
 [Run]
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -STA -WindowStyle Hidden -ExecutionPolicy Bypass -File ""{app}\Iniciar.ps1"""; Description: "Abrir Captura"; Flags: nowait postinstall skipifsilent

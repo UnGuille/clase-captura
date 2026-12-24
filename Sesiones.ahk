@@ -1,8 +1,7 @@
 ﻿; Métodos de ClaseCaptura. Incluido dentro de su clase para compartir el tema visual.
     ShowSessions() {
         if IsObject(this.sessionsWindow) {
-            this.sessionsWindow.Show()
-            WinActivate("ahk_id " this.sessionsWindow.Hwnd)
+            this.Reveal(this.sessionsWindow)
             this.StartHistory()
             return
         }
@@ -10,8 +9,8 @@
         this.sessionsWindow := g, this.Dark(g)
         title := g.AddText("x16 y16 w270 h28","Tus sesiones")
         title.SetFont("s14 bold")
-        this.historyRefreshBtn := this.Button(g,"Actualizar","",390,14,100,32,(*) => this.StartHistory())
-        this.historyAddBtn := this.Button(g,"Agregar carpeta","folder",500,14,144,32,(*) => this.HistoryAddFolder())
+        this.historyRefreshBtn := this.Button(g,"Actualizar","refresh",390,14,100,32,(*) => this.StartHistory())
+        this.historyAddBtn := this.Button(g,"Agregar","folder",500,14,144,32,(*) => this.HistoryAddFolder())
         this.historySearch := g.AddEdit("x16 y60 w414 h32 -E0x200 Background272727 cF1F1F1")
         SendMessage(0x1501,1,StrPtr("Buscar por nombre o fecha"),this.historySearch)
         this.historyFilter := g.AddDropDownList("x442 y60 w202 Choose1",["Todas","Con texto","Sólo audio","Papelera"])
@@ -21,21 +20,21 @@
         this.historyList.OnEvent("DoubleClick",(ctrl,row) => row > 0 ? this.HistoryOpen() : 0)
         this.historyList.OnEvent("ItemSelect",(*) => this.HistorySelection())
         this.historyStatus := g.AddText("x16 y382 w628 h44 cAAAAAA","Buscando grabaciones y transcripciones…")
-        this.historyOpenBtn := this.Button(g,"Abrir","arrow",16,438,150,36,(*) => this.HistoryOpen(),"FF0033")
-        this.historyRenameBtn := this.Button(g,"Renombrar","",176,438,150,36,(*) => this.HistoryRename())
-        this.historyDeleteBtn := this.Button(g,"Eliminar…","",336,438,150,36,(*) => this.HistoryDelete())
-        this.historyFilesBtn := this.Button(g,"Ver archivos","folder",496,438,148,36,(*) => this.HistoryFiles())
+        this.historyOpenBtn := this.Button(g,"Abrir","book",16,438,150,36,(*) => this.HistoryOpen(),"FF0033")
+        this.historyRenameBtn := this.Button(g,"Renombrar","rename",176,438,150,36,(*) => this.HistoryRename())
+        this.historyDeleteBtn := this.Button(g,"Eliminar…","trash",336,438,150,36,(*) => this.HistoryDelete())
+        this.historyFilesBtn := this.Button(g,"Carpeta","folder",496,438,148,36,(*) => this.HistoryFiles())
         g.OnEvent("Size",(guiObj,mm,w,h) => this.ResizeHistory(mm,w,h))
         g.OnEvent("Close",(*) => g.Hide()),g.OnEvent("Escape",(*) => g.Hide())
-        this.ThemeControls(g),g.Show("w660 h490")
+        this.ThemeControls(g),this.Reveal(g,"w660 h490")
         this.FilterHistory(),this.StartHistory()
     }
 
     ResizeHistory(mm,w,h) {
         if mm = -1
             return
-        this.MoveControl(this.historyRefreshBtn,w-270,14,100,32)
-        this.MoveControl(this.historyAddBtn,w-160,14,144,32)
+        this.MoveControl(this.historyRefreshBtn,w-278,14,124,32)
+        this.MoveControl(this.historyAddBtn,w-144,14,128,32)
         this.historySearch.Move(16,60,w-246,32),this.historyFilter.Move(w-218,60,202)
         this.historyList.Move(16,108,w-32,h-226)
         this.historyList.ModifyCol(1,Max(140,w-322)),this.historyList.ModifyCol(2,140),this.historyList.ModifyCol(3,130)
@@ -139,7 +138,7 @@
                     continue
                 if filter = 2 && item.state != "Texto listo"
                     continue
-                if filter = 3 && item.state != "Audio guardado"
+                if filter = 3 && item.state != "Audio guardado" && item.state != "Por recuperar"
                     continue
                 if query != "" && !InStr(StrLower(item.title " " item.date),query)
                     continue
@@ -164,11 +163,11 @@
         if this.historyLoading || !IsObject(this.sessionsWindow)
             return
         item := this.HistoryCurrent(),trash := this.historyFilter.Value = 4,ready := IsObject(item) && !IsObject(this.historyTask)
-        this.historyOpenBtn.Enabled := ready,this.historyFilesBtn.Enabled := ready
-        this.historyRenameBtn.Enabled := ready && !trash,this.historyDeleteBtn.Enabled := ready && !trash
+        this.Enable(this.historyOpenBtn,ready),this.Enable(this.historyFilesBtn,ready)
+        this.Enable(this.historyRenameBtn,ready && !trash),this.Enable(this.historyDeleteBtn,ready && !trash)
         this.historyRenameBtn.Visible := !trash,this.historyDeleteBtn.Visible := !trash
-        this.SetButton(this.historyOpenBtn,trash ? "Restaurar" : "Abrir")
-        this.historyRefreshBtn.Enabled := !IsObject(this.historyTask)
+        this.SetButton(this.historyOpenBtn,trash ? "Restaurar" : "Abrir",,trash ? "restore" : "book")
+        this.Enable(this.historyRefreshBtn,!IsObject(this.historyTask))
     }
 
     HistoryOpen() {
@@ -204,7 +203,7 @@
         if !IsObject(item) || item.deleted != "" || this.Busy()
             return
         if IsObject(this.historyDeleteWnd) {
-            this.historyDeleteWnd.Show()
+            this.Reveal(this.historyDeleteWnd)
             return
         }
         g := Gui("+AlwaysOnTop +Owner" this.sessionsWindow.Hwnd,"Eliminar · Captura")
@@ -225,10 +224,10 @@
                 all.Value := 1
         }
         g.AddText("x20 y240 w420 h76 cAAAAAA","Se enviará a la Papelera de Captura y podrás restaurarlo. Los archivos originales que importaste desde otra carpeta se conservan. Los archivos de la papelera siguen ocupando espacio.")
-        this.Button(g,"Enviar a la papelera","",20,330,250,38,(*) => this.ConfirmHistoryDelete(item,text.Value ? "trash_text" : audio.Value ? "trash_audio" : "trash"),"FF0033")
+        this.Button(g,"Enviar a la papelera","trash",20,330,250,38,(*) => this.ConfirmHistoryDelete(item,text.Value ? "trash_text" : audio.Value ? "trash_audio" : "trash"),"FF0033")
         this.Button(g,"Cancelar","",284,330,156,38,(*) => this.CloseHistoryDelete())
         g.OnEvent("Close",(*) => this.CloseHistoryDelete()),g.OnEvent("Escape",(*) => this.CloseHistoryDelete())
-        this.ThemeControls(g),g.Show("w460 h388")
+        this.ThemeControls(g),this.Reveal(g,"w460 h388")
     }
 
     ConfirmHistoryDelete(item,action) {

@@ -7,7 +7,7 @@ $testRoot = Join-Path $env:RUNNER_TEMP ('captura-' + [guid]::NewGuid().ToString(
 $appFolder = Join-Path $testRoot 'aplicacion'
 $setup = Start-Process -FilePath $Instalador -ArgumentList ('/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="' + $appFolder + '"') -WindowStyle Hidden -PassThru -Wait
 if ($setup.ExitCode -ne 0) { throw 'El instalador no terminó correctamente.' }
-foreach ($name in @('ClaseCaptura.ahk','Sesiones.ahk','Grabacion.ahk','Actualizaciones.ahk','Actualizar.ps1','historial.py','Iniciar.ps1','assets\captura.ico')) {
+foreach ($name in @('ClaseCaptura.ahk','Diseno.ahk','Sesiones.ahk','Grabacion.ahk','Actualizaciones.ahk','Actualizar.ps1','historial.py','Iniciar.ps1','assets\captura.ico')) {
     if (-not (Test-Path -LiteralPath (Join-Path $appFolder $name))) { throw ('Falta en el paquete: ' + $name) }
 }
 $env:CLASE_CAPTURA_DATA = Join-Path $testRoot 'datos'

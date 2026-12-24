@@ -33,24 +33,23 @@
     OpenUpdates() {
         this.ShowMain()
         if IsObject(this.updateWindow) {
-            this.updateWindow.Show(),this.UpdateUpdateWindow()
+            this.Reveal(this.updateWindow),this.UpdateUpdateWindow()
             return
         }
         g := Gui("+AlwaysOnTop +Resize +MinSize460x360 +Owner" this.main.Hwnd,"Actualizaciones · Captura")
         this.updateWindow := g,this.Dark(g)
         heading := g.AddText("x20 y20 w500 h30","Captura " this.appVersion)
         heading.SetFont("s16 bold")
-        this.updateAuto := g.AddCheckbox("x20 y78 w500 h28 Checked" this.cfg["auto_update"],"Actualizar automáticamente cuando la app esté libre")
+        this.updateAuto := this.Switch(g,"Actualizar automáticamente","","refresh",20,66,500,40,this.cfg["auto_update"],(*) => (this.cfg["auto_update"] := this.updateAuto.Value,this.Persist()))
         this.updateAuto.Enabled := !this.updateDevelopment
-        this.updateAuto.OnEvent("Click",(*) => (this.cfg["auto_update"] := this.updateAuto.Value,this.Persist()))
         info := g.AddText("x20 y122 w500 h80 cAAAAAA",this.updateDevelopment ? "Esta copia se administra con Git. Instala la edición para Windows para recibir actualizaciones automáticas sin tocar tu código." : "Buscamos versiones estables una vez al día. Se instalan al plegar Captura, sin grabaciones, tareas ni cambios pendientes. Tus sesiones, modelos y preferencias se conservan.")
         this.updateStatus := g.AddText("x20 y220 w500 h54",this.updateMessage)
-        this.updateCheckBtn := this.Button(g,"Buscar ahora","",20,296,190,38,(*) => this.CheckUpdates(true))
-        this.updateApplyBtn := this.Button(g,"Instalar y reiniciar","",224,296,296,38,(*) => this.ApplyUpdate(true),"FF0033")
+        this.updateCheckBtn := this.Button(g,"Buscar ahora","refresh",20,296,190,38,(*) => this.CheckUpdates(true))
+        this.updateApplyBtn := this.Button(g,"Instalar y reiniciar","download",224,296,296,38,(*) => this.ApplyUpdate(true),"FF0033")
         downloads := this.Button(g,"Abrir descargas","",20,352,180,28,(*) => Run("https://github.com/UnGuille/clase-captura/releases/latest"),"0F0F0F")
-        g.OnEvent("Size",(guiObj,mm,w,h) => (heading.Move(20,20,w-40,30),this.updateAuto.Move(20,78,w-40,28),info.Move(20,122,w-40,80),this.updateStatus.Move(20,220,w-40,Max(40,h-346)),this.MoveControl(this.updateCheckBtn,20,h-98,190,38),this.MoveControl(this.updateApplyBtn,224,h-98,w-244,38),this.MoveControl(downloads,20,h-42,180,28)))
+        g.OnEvent("Size",(guiObj,mm,w,h) => (heading.Move(20,20,w-40,30),this.MoveControl(this.updateAuto.control,20,66,w-40,40),info.Move(20,122,w-40,80),this.updateStatus.Move(20,220,w-40,Max(40,h-346)),this.MoveControl(this.updateCheckBtn,20,h-98,190,38),this.MoveControl(this.updateApplyBtn,224,h-98,w-244,38),this.MoveControl(downloads,20,h-42,180,28)))
         g.OnEvent("Close",(*) => g.Hide()),g.OnEvent("Escape",(*) => g.Hide())
-        this.ThemeControls(g),g.Show("w540 h396")
+        this.ThemeControls(g),this.Reveal(g,"w540 h396")
         this.UpdateUpdateWindow()
     }
 
@@ -58,8 +57,8 @@
         if !IsObject(this.updateWindow)
             return
         this.updateStatus.Text := this.updateMessage
-        this.updateCheckBtn.Enabled := !IsObject(this.updateJob) && !this.updateDevelopment
-        this.updateApplyBtn.Enabled := this.updateReady != "" && !IsObject(this.updateJob) && !this.updateDevelopment
+        this.Enable(this.updateCheckBtn,!IsObject(this.updateJob) && !this.updateDevelopment)
+        this.Enable(this.updateApplyBtn,this.updateReady != "" && !IsObject(this.updateJob) && !this.updateDevelopment)
         this.SetButton(this.updateApplyBtn,"Instalar y reiniciar",this.updateApplyBtn.Enabled ? "FF0033" : "272727")
     }
 
