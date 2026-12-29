@@ -1,5 +1,14 @@
 # Cambios
 
+## 0.4.0 — 2026-12-28
+
+- Ya puedes grabar aunque otra grabación se esté pasando a texto. La grabación tiene preferencia y la transcripción sigue con lo que sobra.
+- Fila de audios: cuál se pasa a texto, qué porcentaje lleva, cuánto falta y cuántos son, en el panel y en su propia ventana. Se pueden agregar, quitar o detener; lo avanzado se conserva.
+- La fila sobrevive a cerrar la app o a un apagón: al volver se ofrece continuar. Un archivo dañado no detiene a los demás.
+- La píldora muestra a la vez el tiempo grabado y el porcentaje del texto.
+- Captura revisa tu PC (procesador, memoria y tarjeta gráfica) y, si puede tardar, te deja elegir cuánto usar: **Tranquilo**, **Equilibrado** o **Al máximo**, con consejos y la memoria y el procesador libres en vivo. Se cambia cuando quieras en Ajustes → Equipo, incluso a media transcripción.
+- «Al máximo» procesa varios tramos a la vez en el procesador: cerca de 40 % menos tiempo en nuestras mediciones. Si falta memoria, baja solo y continúa.
+
 ## 0.3.0 — 2026-12-24
 
 - Nuevo diseño con los colores de Galia Studio: íconos en todas las acciones, tres pasos a la vista (graba, pásalo a texto, lee y comparte), panel en vivo con tiempo y niveles, y porcentaje con el tiempo que falta.

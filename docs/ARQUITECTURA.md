@@ -33,6 +33,8 @@ flowchart LR
 - `Diseno.ahk`: colores, íconos de Windows y piezas dibujadas con GDI+ (botones, tarjetas, interruptores, pasos, panel en vivo y píldora).
 - `Sesiones.ahk`: búsqueda y gestión visual del historial, con el tema de la aplicación.
 - `Grabacion.ahk`: pantalla/región, dispositivos y selección independiente de sonido y micrófono.
+- `Recursos.ahk`: detección del equipo y elección de cuánto puede usar la transcripción.
+- `Cola.ahk`: transcripción en segundo plano y fila de audios, independiente de la tarea en primer plano.
 - `Actualizaciones.ahk` / `Actualizar.ps1`: comprobación diaria, descarga verificada y actualización después del cierre seguro de la interfaz.
 - `motor.py`: captura, transcripción, edición, exportación y Ollama.
 - `historial.py`: descubrimiento, migración de recientes, renombrado, papelera y restauración.
@@ -53,7 +55,11 @@ La interfaz renueva un latido; si deja de recibirlo durante 60 s de tiempo despi
 
 Cada pista de audio vive en su hilo y sobrevive a desconexiones: reabre el dispositivo cada segundo y rellena con silencio según un reloj común que no cuenta las suspensiones. La pantalla se graba por tramos MKV; si gdigrab falla (pantalla bloqueada) se abre otro y se unen con sus tiempos. `_captura/captura.json` describe pistas y tramos, y es lo que usan tanto el guardado normal como la acción `recover` tras un apagón.
 
-La transcripción procesa el audio en bloques de unos 10 minutos cortados en el punto más silencioso, porque Whisper calcula el espectrograma de todo lo que recibe a la vez (3 h ≈ 10 GB). Cada bloque terminado se anota en `bloques.jsonl`, dentro de la sesión, para que también un nuevo intento continúe ahí; si el proceso de voz se cierra, el supervisor lo relanza hasta dos veces y continúa desde ahí. Cada trabajo deja `diagnostico.log` (memoria, bloques, códigos de salida explicados) y `fallo-nativo.log` (pila de Python ante un fallo nativo); `%LOCALAPPDATA%\ClaseCaptura\registro-motor.log` reúne todos los trabajos. La sustitución de archivos reintenta bloqueos breves de Windows. No equivale a una transacción de disco frente a un apagón: conserva el audio fuente y revisa los archivos parciales tras una interrupción.
+La transcripción procesa el audio en bloques de unos 10 minutos cortados en el punto más silencioso, porque Whisper calcula el espectrograma de todo lo que recibe a la vez (3 h ≈ 10 GB). Cada bloque terminado se anota en `bloques.jsonl`, dentro de la sesión, para que también un nuevo intento continúe ahí; si el proceso de voz se cierra, el supervisor lo relanza hasta dos veces y continúa desde ahí. Cada trabajo deja `diagnostico.log` (memoria, bloques, códigos de salida explicados) y `fallo-nativo.log` (pila de Python ante un fallo nativo); `%LOCALAPPDATA%\ClaseCaptura\registro-motor.log` reúne todos los trabajos. 
+
+La interfaz mantiene dos trabajos independientes: `job` (grabar, guardar, notas…) y `task` (pasar a texto), cada uno con su carpeta. En la carpeta de la transcripción, `ceder` pide prioridad mínima mientras se graba y `potencia` (`low`, `normal` o `high`) cambia el nivel sin reiniciarla. En `high`, `BatchedInferencePipeline` procesa cuatro tramos a la vez; los segmentos se parten en frases con los tiempos de cada palabra, y los tramos repetitivos se rehacen con el método normal. Si el proceso de voz se cierra en ese nivel, continúa en `normal`. La fila pendiente se guarda en la sección `fila` de `ajustes.ini`.
+
+La sustitución de archivos reintenta bloqueos breves de Windows. No equivale a una transacción de disco frente a un apagón: conserva el audio fuente y revisa los archivos parciales tras una interrupción.
 
 ## Pruebas y límites
 

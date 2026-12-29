@@ -43,6 +43,12 @@ DISK_MARGIN = 500_000_000
 # Sin ningún avance durante este tiempo despierto, el proceso de voz se da por colgado y se reanuda.
 STALL_SECONDS = 1200
 LOW_PRIORITY = subprocess.BELOW_NORMAL_PRIORITY_CLASS if os.name == "nt" else 0
+# Cuánto puede usar la transcripción: IDLE, BELOW_NORMAL y NORMAL de Windows.
+POWER_PRIORITY = {"low": 0x40, "normal": 0x4000, "high": 0x20}
+IDLE_PRIORITY = 0x40
+# «Al máximo» procesa varios tramos a la vez: ~40 % menos tiempo a cambio de ~0,5 GB más.
+BATCH_SIZE = 4
+BATCH_FREE_GB = 2.0
 EXIT_CODES = {
     0xC0000005: "violación de acceso en un componente nativo (CTranslate2, CUDA o un driver)",
     0xC0000409: "fallo interno de un componente nativo (desbordamiento de búfer)",
@@ -110,6 +116,91 @@ def memory_status():
                 f" · este proceso {own.private / gb:.2f} GB (pico {own.peak_private / gb:.2f} GB)")
     except (OSError, AttributeError):
         return "memoria: no disponible"
+
+
+def free_memory_gb():
+    match = re.search(r"RAM libre ([\d.]+)", memory_status())
+    return float(match.group(1)) if match else None
+
+
+def physical_cores():
+    """Núcleos reales: los hilos virtuales no aceleran a Whisper y dejan sin aire al resto del equipo."""
+    fallback = max(1, (os.cpu_count() or 2) // 2)
+    if os.name != "nt":
+        return fallback
+    try:
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        size = ctypes.c_uint32(0)
+        kernel.GetLogicalProcessorInformationEx(0, None, ctypes.byref(size))  # RelationProcessorCore
+        data = ctypes.create_string_buffer(size.value)
+        if not size.value or not kernel.GetLogicalProcessorInformationEx(0, data, ctypes.byref(size)):
+            return fallback
+        count = position = 0
+        while position < size.value:
+            count += 1
+            position += int.from_bytes(data.raw[position + 4:position + 8], "little")
+        return count or fallback
+    except (OSError, AttributeError):
+        return fallback
+
+
+def chosen_power(job):
+    """El nivel puede cambiarse durante la transcripción: la interfaz lo escribe en «potencia»."""
+    folder = job.directory.parent if getattr(job, "child", False) is True else job.directory
+    try:
+        value = (folder / "potencia").read_text(encoding="utf-8-sig").strip()
+    except (OSError, UnicodeDecodeError):
+        value = ""
+    value = value or job.args.get("power", "normal")
+    return value if value in POWER_PRIORITY else "normal"
+
+
+def resource_plan(power: str, cores: int, free_gb, device="cpu", vad=True):
+    """(hilos, tamaño de lote) para cada nivel; sin memoria libre no se procesan varios tramos a la vez."""
+    threads = {"low": min(2, max(1, cores // 2)), "normal": min(4, cores), "high": min(16, cores)}[power]
+    batched = power == "high" and device == "cpu" and vad and (free_gb is None or free_gb >= BATCH_FREE_GB)
+    return threads, BATCH_SIZE if batched else 0
+
+
+def set_priority(handle, priority):
+    if os.name != "nt":
+        return
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.SetPriorityClass.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+    kernel.SetPriorityClass(handle, priority)
+
+
+def set_tree_priority(process, priority):
+    """El python.exe del entorno sólo lanza al verdadero: hay que ajustar a los dos."""
+    if os.name != "nt":
+        return
+    from ctypes import wintypes as w
+
+    class Entry(ctypes.Structure):
+        _fields_ = [("size", w.DWORD), ("usage", w.DWORD), ("pid", w.DWORD), ("heap", ctypes.c_size_t), ("module", w.DWORD),
+                    ("threads", w.DWORD), ("parent", w.DWORD), ("base", w.LONG), ("flags", w.DWORD), ("name", w.WCHAR * 260)]
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
+    kernel.Process32FirstW.argtypes = kernel.Process32NextW.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    kernel.OpenProcess.restype = ctypes.c_void_p
+    kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+    snapshot = kernel.CreateToolhelp32Snapshot(2, 0)
+    if snapshot in (None, ctypes.c_void_p(-1).value):
+        return
+    pids, entry = [process.pid], Entry()
+    entry.size = ctypes.sizeof(entry)
+    more = kernel.Process32FirstW(snapshot, ctypes.byref(entry))
+    while more:
+        if entry.parent == process.pid:
+            pids.append(entry.pid)
+        more = kernel.Process32NextW(snapshot, ctypes.byref(entry))
+    kernel.CloseHandle(snapshot)
+    for pid in pids:
+        handle = kernel.OpenProcess(0x0200, False, pid)  # PROCESS_SET_INFORMATION
+        if handle:
+            set_priority(handle, priority)
+            kernel.CloseHandle(handle)
 
 
 def describe_exit(code):
@@ -975,6 +1066,43 @@ def load_checkpoint(path: Path, total: int, settings):
     return done
 
 
+def split_sentences(segment):
+    """Por lotes, Whisper devuelve tramos de ~30 s: se parten en frases con el tiempo de cada palabra."""
+    words = list(segment.words or [])
+    if not words:
+        return [(segment.start, segment.end, segment.text)]
+    pieces, current = [], []
+    for index, word in enumerate(words):
+        current.append(word)
+        following = words[index + 1] if index + 1 < len(words) else None
+        text, length = word.word.strip(), word.end - current[0].start
+        if (following is None or (text.endswith((".", "?", "!", "…")) and length >= 1) or following.start - word.end > 1
+                or (length > 10 and text.endswith((",", ";", ":"))) or length > 20):
+            pieces.append((current[0].start, current[-1].end, "".join(w.word for w in current)))
+            current = []
+    return pieces
+
+
+def batched_segments(model, piece, language, options, batch):
+    """Varios tramos a la vez. Un tramo con texto repetido se rehace de la forma normal, que sabe corregirse."""
+    from types import SimpleNamespace
+    from faster_whisper import BatchedInferencePipeline
+    result, info = BatchedInferencePipeline(model).transcribe(piece, vad_filter=True, language=language, batch_size=batch, **options)
+
+    def stream():
+        for segment in result:
+            if segment.compression_ratio > 2.4 or segment.avg_logprob < -1:
+                first = max(0, int(segment.start * 16000))
+                again, _ = model.transcribe(piece[first:int(segment.end * 16000)], vad_filter=False, language=info.language, **options)
+                for s in again:
+                    yield SimpleNamespace(start=s.start + first / 16000, end=s.end + first / 16000, text=s.text)
+                continue
+            for start, end, text in split_sentences(segment):
+                yield SimpleNamespace(start=start, end=end, text=text)
+
+    return stream(), info
+
+
 def decode(job: Job, device: str):
     # Hijo aislado: un fallo nativo de CUDA no termina el proceso supervisor.
     os.environ["HF_HUB_OFFLINE"] = "1"
@@ -988,11 +1116,18 @@ def decode(job: Job, device: str):
     if model_name not in ALLOWED_MODELS:
         raise ValueError("Modelo no permitido.")
     job.publish(message=f"Cargando {model_name} en {device.upper()}…")
-    model = WhisperModel(str(local_model(model_name)), device=device,
-                         compute_type="float16" if device == "cuda" else "int8", local_files_only=True)
+    use_vad = job.args.get("vad", "1") != "0"
+    cores = physical_cores()
+    model_path = str(local_model(model_name))
+
+    def load(threads):
+        return WhisperModel(model_path, device=device, compute_type="float16" if device == "cuda" else "int8",
+                            cpu_threads=threads, local_files_only=True)
+
+    threads, batch = resource_plan(chosen_power(job), cores, free_memory_gb(), device, use_vad)
+    model = load(threads)
     job.check()
     requested = job.args.get("language", "auto")
-    use_vad = job.args.get("vad", "1") != "0"
     options = dict(beam_size=5, condition_on_previous_text=False, word_timestamps=True, **recognition_hints(job.args))
     duration = len(audio) / 16000
     settings = {"model": model_name, "language": requested, "vad": use_vad,
@@ -1034,8 +1169,19 @@ def decode(job: Job, device: str):
             offset, length = first / 16000, (last - first) / 16000
             label = f"bloque {index + 1}/{len(bounds)}" if len(bounds) > 1 else ""
             log_event(job.directory, f"Inicia {label or 'bloque único'} ({timestamp(offset)}–{timestamp(last / 16000)}) · {memory_status()}")
+            # El nivel de recursos se revisa en cada tramo: la persona puede cambiarlo sobre la marcha.
+            power = chosen_power(job)
+            wanted, batch = resource_plan(power, cores, free_memory_gb(), device, use_vad)
+            if wanted != threads and device == "cpu":
+                model = None
+                gc.collect()
+                threads, model = wanted, load(wanted)
+            log_event(job.directory, f"Recursos «{power}»: {threads} hilos de {cores} núcleos" + (f" · {batch} tramos a la vez" if batch else ""))
             piece = np.array(audio[first:last], dtype=np.float32)
-            result, info = model.transcribe(piece, vad_filter=use_vad, language=language, **options)
+            if batch:
+                result, info = batched_segments(model, piece, language, options, batch)
+            else:
+                result, info = model.transcribe(piece, vad_filter=use_vad, language=language, **options)
             retained = info.duration_after_vad
             retried = use_vad and needs_unfiltered_retry(piece, length, retained)
             if retried:
@@ -1122,11 +1268,18 @@ def transcribe(job: Job):
         log = (child_dir / "motor.log").open("ab")
         process = subprocess.Popen([sys.executable, str(Path(__file__)), str(child_dir / "peticion.ini"), "--decode", device],
             stdout=log, stderr=log, creationflags=HIDDEN | LOW_PRIORITY)
-        last_message, quiet, seen, mark, stalled = "", 0.0, time.monotonic(), None, False
+        last_message, quiet, seen, mark, stalled, applied = "", 0.0, time.monotonic(), None, False, None
         try:
             while process.poll() is None:
                 job.check()
                 (child_dir / "latido").touch()
+                # Mientras se graba, la grabación manda: la transcripción sólo usa lo que sobra.
+                yielding = (job.directory / "ceder").exists()
+                priority = IDLE_PRIORITY if yielding else POWER_PRIORITY[chosen_power(job)]
+                if priority != applied:
+                    # El proceso real tarda un instante en nacer: se repite al ver su primer estado.
+                    set_tree_priority(process, priority)
+                    applied = priority if mark is not None else None
                 now = time.monotonic()
                 gap, seen = now - seen, now
                 try:
@@ -1135,7 +1288,7 @@ def transcribe(job: Job):
                     latest = mark
                 if latest != mark:
                     mark, quiet = latest, 0.0
-                elif gap <= PAUSE_SECONDS:
+                elif gap <= PAUSE_SECONDS and not yielding:
                     quiet += gap
                 if quiet > STALL_SECONDS:
                     stalled = True
@@ -1199,6 +1352,10 @@ def transcribe(job: Job):
             continue
         if crashed and crashes < MAX_CRASH_RETRIES:
             crashes += 1
+            if chosen_power(job) == "high":
+                # Lo más probable es que faltara memoria: seguir con menos en lugar de repetir el cierre.
+                atomic_text(job.directory / "potencia", "normal")
+                log_event(job.directory, "Se baja a recursos «normal» para continuar con menos memoria.")
             job.publish(message=f"El proceso de voz se cerró ({exit_text}). Reanudando desde el último bloque guardado · intento {crashes + 1}…",
                         warning=" ".join(x for x in (warning, "Hubo un cierre inesperado y se reanudó; revisa diagnostico.log si se repite.") if x))
             continue
@@ -1491,6 +1648,10 @@ def main():
             keep_awake(display=action == "capture" and job.args.get("screen", "1") == "1")
         except (OSError, AttributeError):
             pass
+    if action == "capture" and os.name == "nt":
+        kernel = ctypes.WinDLL("kernel32")
+        kernel.GetCurrentProcess.restype = ctypes.c_void_p
+        set_priority(kernel.GetCurrentProcess(), 0x8000)  # ABOVE_NORMAL: grabar va antes que transcribir.
     if action not in ("inspect", "preview"):
         version = (ROOT / "VERSION").read_text(encoding="utf-8").strip() if (ROOT / "VERSION").is_file() else "?"
         log_event(job.directory, f"Inicia «{action}» · Captura {version} · Python {sys.version.split()[0]} · "

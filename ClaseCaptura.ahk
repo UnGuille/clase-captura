@@ -135,7 +135,7 @@ class ClaseCaptura {
         this.pendingAI := false
         this.dirty := false, this.loading := false, this.buttons := Map(), this.requestStop := false, this.shareVisible := false
         this.windows := Map(), this.sizes := Map(), this.recordButtonsVisible := false, this.needsModel := false
-        this.pendingFiles := [], this.autoQueue := false, this.queueErrors := []
+        this.InitQueue(),this.InitResources()
         this.setupJob := 0, this.setupWindow := 0, this.detailsWindow := 0, this.sessionsWindow := 0
         this.historyTask := 0, this.historyRows := [], this.historyShown := [], this.historyLoading := false, this.historyDeleteWnd := 0
         this.coreReady := false, this.modelReady := false, this.environmentState := "unknown"
@@ -147,9 +147,11 @@ class ClaseCaptura {
         this.cfg := Map("output", A_MyDocuments "\Clase Captura", "model", "small", "device", "auto",
             "language", "auto", "audio", "both", "screen", "0", "fps", "20", "limit", "240",
             "mic_id", "", "system_id", "", "ollama", "", "monitor", "1", "region", "",
-            "context", "", "vocabulary", "", "anchor", "1", "vad", "1", "auto_update", "1")
+            "context", "", "vocabulary", "", "anchor", "1", "vad", "1", "auto_update", "1", "power", "normal")
         for key, value in this.cfg
             this.cfg[key] := IniRead(this.config, "ajustes", key, value)
+        if !this.PowerNames().Has(this.cfg["power"])
+            this.cfg["power"] := "normal"
         if IniRead(this.config, "interfaz", "audio_v2", "0") != "1" {
             this.cfg["screen"] := "0"
             IniWrite("0", this.config, "ajustes", "screen")
@@ -178,6 +180,7 @@ class ClaseCaptura {
             this.RememberProject()
         this.InitUpdates()
         this.Build()
+        this.RestoreQueue()
         this.hitTester := ObjBindMethod(this, "HitTest")
         OnMessage(0x84, this.hitTester)
         this.pointerCallback := ObjBindMethod(this, "DockPointer")
@@ -233,6 +236,9 @@ class ClaseCaptura {
         this.recordButton := this.Card(g, "Grabar", "Junta, clase o idea", "mic", 16, 52, 178, 96, (*) => this.OpenRecording(), "FF0033")
         this.importButton := this.Card(g, "Abrir archivo", "Audio o video que ya tienes", "folder", 206, 52, 178, 96, (*) => this.Importar())
         this.steps := this.Button(g, "1", "", 16, 164, 368, 54, 0, "0F0F0F", "steps")
+        this.strip := this.Button(g, "", "", 16, 164, 368, 54, (*) => this.ShowQueue(), "181818", "strip")
+        this.strip.Visible := false
+        this.buttons[this.strip.Hwnd].hint := "Ver lo que se está pasando a texto"
         this.livePanel := this.Button(g, "", "", 16, 52, 368, 166, 0, "0F0F0F", "live")
         this.livePanel.Visible := false
         this.fileLabel := g.AddText("x18 y232 w364 h24 +0x4000 +0x80", "Captura lo importante")
@@ -359,6 +365,8 @@ class ClaseCaptura {
         options.Add("Abrir archivo…", (*) => (this.ShowMain(), this.Importar()))
         if IsObject(this.job) && this.job.action = "capture"
             options.Add("Detener y guardar", (*) => this.Detener())
+        if IsObject(this.task) || this.queueRunning
+            options.Add("Ver qué se pasa a texto", (*) => this.ShowQueue())
         options.Add("Ajustes", (*) => this.OpenSettings())
         options.Add("Salir", (*) => this.Salir())
         options.Show()
@@ -445,7 +453,8 @@ class ClaseCaptura {
         this.MoveControl(this.recordButton,16,52,col,96)
         this.MoveControl(this.importButton,28+col,52,col,96)
         this.MoveControl(this.steps,16,164,inner,54)
-        this.MoveControl(this.livePanel,16,52,inner,166)
+        this.MoveControl(this.strip,16,164,inner,54)
+        this.MoveControl(this.livePanel,16,52,inner,this.liveCompact ? 104 : 166)
         this.fileLabel.Move(18,232,inner-4,24)
         ; Con la fila de compartir el botón principal sube; sin ella queda abajo.
         action := height-(this.shareVisible ? 124 : 82)
@@ -646,7 +655,7 @@ class ClaseCaptura {
             this.review.Hide()
         if IsObject(this.aiWindow)
             this.aiWindow.Hide()
-        for panel in [this.setupWindow,this.detailsWindow,this.sessionsWindow,this.updateWindow,this.recordingWindow]
+        for panel in [this.setupWindow,this.detailsWindow,this.sessionsWindow,this.updateWindow,this.recordingWindow,this.queueWindow,this.resourcesWindow]
             if IsObject(panel)
                 panel.Hide()
         this.ShowIcon()
@@ -689,6 +698,9 @@ class ClaseCaptura {
         working := IsObject(this.job), preparing := IsObject(this.setupJob)
         unfinished := this.Unfinished()
         finished := this.project != "" && FileExist(this.project "\transcripcion.json")
+        ; Lo que pasa a texto va aparte: aquí sigue mandando la sesión abierta.
+        texting := IsObject(this.task) || this.queueRunning
+        queued := texting && IsObject(this.QueuedItem(this.project,this.source))
         title := "¿Empezamos?", hint := "Pulsa Grabar, o arrastra aquí un audio o video que ya tengas."
         action := "", label := "", footer := "En tu equipo · sin subir archivos"
         if working {
@@ -697,7 +709,6 @@ class ClaseCaptura {
                     title := this.cfg["screen"] = "1" ? "Grabando pantalla y sesión" : "Grabando tu sesión"
                     hint := this.liveWarning != "" ? this.liveWarning : "Puedes ocultar esta ventana y seguir con tu junta. No hay prisa: graba horas sin problema."
                 case "recover": title := "Recuperando tu grabación", hint := "Estamos uniendo lo que alcanzó a grabarse."
-                case "transcribe": title := "Pasando tu audio a texto", hint := "Puedes seguir usando tu computadora. Te avisaremos cuando esté listo."
                 case "notes": title := "Preparando tus notas", hint := "Estamos reuniendo los puntos importantes y los acuerdos."
                 case "polish": title := "Revisando el texto", hint := "Verás las sugerencias antes de decidir si aplicarlas."
                 default: title := "Guardando los cambios", hint := "Un momento, estamos terminando la tarea."
@@ -734,6 +745,9 @@ class ClaseCaptura {
                 hint := "Hay un componente que necesita preparación.", action := "prepare", label := "Revisar componentes"
             }
             footer := "Tus archivos se conservan"
+        } else if queued {
+            hint := "Mientras tanto puedes grabar o abrir otro audio. Te avisaremos cuando esté listo."
+            action := "queue", label := "Ver avance"
         } else if unfinished {
             title := "Tienes una grabación sin terminar", hint := "Captura se cerró antes de guardarla, pero lo grabado sigue aquí."
             action := "recover", label := "Recuperar grabación"
@@ -745,15 +759,20 @@ class ClaseCaptura {
             if IniRead(this.project "\proyecto.ini","estado","review_recommended","0") = "1"
                 hint .= "`nAudio complejo: revisa los fragmentos dudosos."
             action := "review", label := "Leer el texto"
-            if this.pendingFiles.Length
-                action := "transcribe", label := "Pasar a texto los siguientes (" this.pendingFiles.Length ")"
+            if this.queue.Length && !texting
+                action := "transcribe", label := "Pasar a texto los siguientes (" this.queue.Length ")"
             footer := "Guardado en tu equipo"
         } else if !this.coreReady {
             title := "Un primer paso y todo listo", hint := "Prepararemos los componentes necesarios. El asistente te acompañará."
             action := "prepare", label := "Preparar Captura"
         } else if this.source != "" {
             title := "Tu archivo está listo", hint := this.project != "" ? "Tu grabación está guardada. Ahora conviértela en texto." : "Ahora conviértelo en texto. De los videos sólo usamos el audio."
-            action := "transcribe", label := this.pendingFiles.Length ? "Pasar a texto " (this.pendingFiles.Length+1) " archivos" : "Pasar a texto"
+            total := this.queue.Length+(IsObject(this.QueuedItem(this.project,this.source)) ? 0 : 1)
+            action := "transcribe", label := texting ? "Agregar a la fila" : total > 1 ? "Pasar a texto " total " audios" : "Pasar a texto"
+        } else if this.queue.Length && !texting {
+            title := this.queue.Length = 1 ? "Tienes un audio en espera" : "Tienes " this.queue.Length " audios en espera"
+            hint := "Quedaron pendientes de pasar a texto. Lo avanzado está guardado."
+            action := "transcribe", label := "Continuar"
         }
         if !working && !preparing && this.project != "" && IniRead(this.project "\proyecto.ini","estado","recorded_audio","1") = "0" {
             hint := "Video guardado sin audio. Para transcribir una reunión, activa su sonido o el micrófono al grabar."
@@ -784,15 +803,23 @@ class ClaseCaptura {
             this.ResizeMain(width,height)
         }
         this.recordButton.Visible := !working,this.importButton.Visible := !working
-        this.steps.Visible := !working,this.livePanel.Visible := working
+        this.UpdateStrip(),this.SaveQueue()
+        strip := texting || this.queueNotice
+        if this.liveCompact != strip {
+            this.liveCompact := strip
+            this.livePanel.GetPos(,,&liveWidth)
+            this.MoveControl(this.livePanel,16,52,liveWidth,strip ? 104 : 166)
+        }
+        this.strip.Visible := strip
+        this.steps.Visible := !working && !strip,this.livePanel.Visible := working
         if working
             this.PaintButton(this.livePanel,"")
         this.SetButton(this.steps,finished ? "3" : this.source != "" ? "2" : "1")
         this.primaryButton.Visible := !working && action != ""
         if action != "" {
             icons := Map("transcribe","text","review","book","import","folder","setup","download","prepare","download","notes","spark",
-                "retry","refresh","settings","settings","folder","folder","cpu","arrow","recover","restore")
-            this.SetButton(this.primaryButton,label,,icons.Get(action,"arrow"))
+                "retry","refresh","settings","settings","folder","folder","cpu","arrow","recover","restore","queue","list")
+            this.SetButton(this.primaryButton,label,action = "queue" ? "272727" : "FF0033",icons.Get(action,"arrow"))
         }
         this.cancelButton.Visible := working
         if working {
@@ -805,7 +832,8 @@ class ClaseCaptura {
         this.Enable(this.recordButton,!working && !(preparing && this.setupJob.mode = "install"))
         this.Enable(this.importButton,!working && !(preparing && this.setupJob.mode = "install"))
         ; Un solo botón rojo a la vez: el siguiente paso.
-        this.SetButton(this.recordButton,"Grabar",action = "" ? "FF0033" : "212121")
+        this.SetButton(this.recordButton,"Grabar",action = "" || action = "queue" ? "FF0033" : "212121")
+        this.UpdateQueueWindow()
     }
 
     Unfinished() {
@@ -834,6 +862,7 @@ class ClaseCaptura {
         switch this.primaryMode {
             case "transcribe": this.Transcribir()
             case "review": this.Revisar()
+            case "queue": this.ShowQueue()
             case "recover": this.StartJob("recover")
             case "import": this.Importar()
             case "setup": this.ShowPreparation()
@@ -881,12 +910,13 @@ class ClaseCaptura {
         Run('explorer.exe "' path '"')
     }
 
-    RememberProject() {
-        if this.project = "" || !FileExist(this.project "\proyecto.ini")
+    RememberProject(project := "") {
+        project := project = "" ? this.project : project
+        if project = "" || !FileExist(project "\proyecto.ini")
             return
-        recent := [this.project]
+        recent := [project]
         for path in this.recent
-            if path != this.project && FileExist(path "\proyecto.ini")
+            if path != project && FileExist(path "\proyecto.ini")
                 recent.Push(path)
         this.recent := recent
         IniWrite(recent.Length,this.config,"recientes","count")
@@ -898,6 +928,8 @@ class ClaseCaptura {
     #Include Sesiones.ahk
     #Include Actualizaciones.ahk
     #Include Grabacion.ahk
+    #Include Recursos.ahk
+    #Include Cola.ahk
 
     LoadSession(path) {
         if this.Busy() || !this.CanLeaveReview()
@@ -942,12 +974,16 @@ class ClaseCaptura {
         this.ShowPreparation()
     }
 
+    ChooseMedia() {
+        this.main.Opt("+OwnDialogs")
+        return FileSelect("M3", , "Abrir audio o vídeo · se conservará sólo el audio", "Medios (*.mp4;*.mkv;*.mov;*.avi;*.webm;*.m4v;*.mpeg;*.mpg;*.mts;*.m2ts;*.ts;*.wmv;*.flv;*.3gp;*.mxf;*.mp3;*.wav;*.m4a;*.aac;*.flac;*.ogg;*.opus;*.wma;*.aif;*.aiff;*.amr;*.m4b;*.mp2;*.ac3;*.caf;*.weba)")
+    }
+
     Importar(path := "") {
         if this.Busy()
             return false
         if path = "" {
-            this.main.Opt("+OwnDialogs")
-            path := FileSelect("M3", , "Abrir audio o vídeo · se conservará sólo el audio", "Medios (*.mp4;*.mkv;*.mov;*.avi;*.webm;*.m4v;*.mpeg;*.mpg;*.mts;*.m2ts;*.ts;*.wmv;*.flv;*.3gp;*.mxf;*.mp3;*.wav;*.m4a;*.aac;*.flac;*.ogg;*.opus;*.wma;*.aif;*.aiff;*.amr;*.m4b;*.mp2;*.ac3;*.caf;*.weba)")
+            path := this.ChooseMedia()
         }
         if path is Array {
             if path.Length
@@ -977,55 +1013,17 @@ class ClaseCaptura {
             return
         }
         this.ShowMain()
-        if IsObject(this.job) {
-            for path in valid
-                this.pendingFiles.Push(path)
-            if this.job.action = "transcribe"
-                this.autoQueue := true
-        } else {
-            if !this.Importar(valid.RemoveAt(1))
-                return
-            this.pendingFiles := []
-            for path in valid
-                this.pendingFiles.Push(path)
+        ; Con la fila en marcha (o grabando) se suman a ella sin cambiar la sesión abierta.
+        if IsObject(this.job) || this.queueRunning {
+            this.QueueFiles(valid)
+            return
         }
-        this.UpdateQueue()
-        if this.pendingFiles.Length
-            this.Tell(this.pendingFiles.Length " archivos más en cola. Se procesarán uno por uno al transcribir.")
-    }
-
-    UpdateQueue() {
+        if !this.Importar(valid.RemoveAt(1))
+            return
+        for path in valid
+            if !IsObject(this.QueuedItem("",path))
+                this.queue.Push(this.NewQueueItem(path))
         this.RefreshHome()
-    }
-
-    QueueMenu() {
-        this.ShowSessions()
-    }
-
-    ShowQueue() {
-        text := ""
-        for path in this.pendingFiles
-            text .= path "`n"
-        MsgBox(text = "" ? "La cola está vacía." : text, "Archivos pendientes", "4096")
-    }
-
-    NextQueued() {
-        if !this.pendingFiles.Length {
-            this.autoQueue := false
-            if this.queueErrors.Length {
-                text := "Algunos archivos no se pudieron transcribir:`n"
-                for errorText in this.queueErrors
-                    text .= errorText "`n"
-                this.Tell(text)
-            }
-            return false
-        }
-        this.CloseReview()
-        this.project := "", this.source := this.pendingFiles.RemoveAt(1)
-        this.UpdateSourceLabel()
-        this.UpdateQueue()
-        this.StartJob("transcribe")
-        return true
     }
 
     OpenProject() {
@@ -1092,26 +1090,6 @@ class ClaseCaptura {
         }
     }
 
-    Transcribir() {
-        if this.Busy()
-            return
-        if this.source = "" {
-            this.Importar()
-            return
-        }
-        if this.project != "" && FileExist(this.project "\transcripcion.json") {
-            if this.pendingFiles.Length {
-                this.autoQueue := true, this.queueErrors := []
-                this.NextQueued()
-                return
-            }
-            this.Tell("Ya existe una transcripción. Usa Revisar texto; vuelve a abrir el archivo si quieres otra versión.")
-            return
-        }
-        this.autoQueue := this.pendingFiles.Length > 0, this.queueErrors := []
-        this.StartJob("transcribe")
-    }
-
     Ready(action := "") {
         if this.coreReady && FileExist(this.python) && (action != "transcribe" || this.modelReady)
             return true
@@ -1138,7 +1116,7 @@ class ClaseCaptura {
             this.DestroyGui(this.setupWindow),this.setupWindow := 0
         }
         this.prepareNotes := notes
-        if !notes && this.source != "" && this.pendingAction = ""
+        if !notes && (this.source != "" || this.queue.Length) && this.pendingAction = ""
             this.pendingAction := "transcribe"
         g := Gui("+AlwaysOnTop +Resize +MinSize440x350 +Owner" this.main.Hwnd,"Preparación · Captura")
         this.setupWindow := g,this.Dark(g)
@@ -1167,7 +1145,7 @@ class ClaseCaptura {
     }
 
     RunPreparation(mode := "check") {
-        if IsObject(this.setupJob) || (IsObject(this.job) && mode != "notes")
+        if IsObject(this.setupJob) || (IsObject(this.job) && mode != "notes") || (IsObject(this.task) && mode = "install")
             return
         try {
             dir := this.data "\preparacion\" FormatTime(,"yyyyMMdd-HHmmss") "-" A_TickCount
@@ -1201,7 +1179,9 @@ class ClaseCaptura {
         if !IsObject(this.setupWindow)
             return
         active := IsObject(this.setupJob)
-        this.Enable(this.setupStart,!active && (!IsObject(this.job) || this.prepareNotes))
+        this.Enable(this.setupStart,!active && ((!IsObject(this.job) && !IsObject(this.task)) || this.prepareNotes))
+        if !active && IsObject(this.task) && !this.prepareNotes
+            this.setupStatus.Text := "Se está pasando un audio a texto. Podrás preparar otros componentes al terminar."
         this.SetButton(this.setupStart,this.environmentState = "error" ? "Reintentar preparación" : "Preparar y continuar")
         this.setupStop.Visible := active
         if active
@@ -1271,29 +1251,36 @@ class ClaseCaptura {
         }
     }
 
+    ; Cada trabajo del motor tiene su carpeta: por eso dos pueden avanzar a la vez.
+    LaunchEngine(action, project, source, extra := 0, edits := "") {
+        dir := this.data "\trabajos\" FormatTime(, "yyyyMMdd-HHmmss") "-" A_TickCount
+        while DirExist(dir)
+            dir .= "b"
+        DirCreate(dir)
+        request := dir "\peticion.ini"
+        FileOpen(request, "w", "UTF-16").Close()
+        fields := this.cfg.Clone()
+        fields["action"] := action, fields["project"] := project, fields["source"] := source
+        if IsObject(extra)
+            for key, value in extra
+                fields[key] := value
+        fields["ui_pid"] := ProcessExist()
+        for key, value in fields
+            IniWrite(value, request, "trabajo", key)
+        if action = "save"
+            FileOpen(dir "\edicion.tsv", "w", "UTF-8").Write(edits)
+        FileOpen(dir "\latido", "w").Close()
+        command := '"' this.python '" "' A_ScriptDir '\motor.py" "' request '"'
+        Run(command, A_ScriptDir, "Hide", &workerPid)
+        return {dir: dir, pid: workerPid, action: action, started: A_TickCount, cancelled: 0}
+    }
+
     StartJob(action, extra := 0, edits := "") {
         if this.Busy() || !this.Ready(action)
             return false
         this.starting := true
         try {
-            dir := this.data "\trabajos\" FormatTime(, "yyyyMMdd-HHmmss") "-" A_TickCount
-            DirCreate(dir)
-            request := dir "\peticion.ini"
-            FileOpen(request, "w", "UTF-16").Close()
-            fields := this.cfg.Clone()
-            fields["action"] := action, fields["project"] := this.project, fields["source"] := this.source
-            if IsObject(extra)
-                for key, value in extra
-                    fields[key] := value
-            fields["ui_pid"] := ProcessExist()
-            for key, value in fields
-                IniWrite(value, request, "trabajo", key)
-            if action = "save"
-                FileOpen(dir "\edicion.tsv", "w", "UTF-8").Write(edits)
-            FileOpen(dir "\latido", "w").Close()
-            command := '"' this.python '" "' A_ScriptDir '\motor.py" "' request '"'
-            Run(command, A_ScriptDir, "Hide", &workerPid)
-            this.job := {dir: dir, pid: workerPid, action: action, started: A_TickCount, cancelled: 0}
+            this.job := this.LaunchEngine(action,this.project,this.source,extra,edits),dir := this.job.dir
             this.lastAction := action,this.homeError := false,this.lastJobDir := dir
             this.SetModelHelp(false)
             if action = "save" && IsObject(this.review)
@@ -1319,14 +1306,36 @@ class ClaseCaptura {
 
     Poll() {
         ; El latido va primero: un error en otra parte del ciclo no debe hacer creer al motor que la app se cerró.
-        if IsObject(this.job)
-            try FileOpen(this.job.dir "\latido", "w").Close()
+        for active in [this.job,this.task]
+            if IsObject(active)
+                try FileOpen(active.dir "\latido", "w").Close()
         this.PollUpdates()
         this.PollHistory()
         MouseGetPos(&mx,&my,&mw,&mc,2)
         if mc != this.hovered
             this.Hover(0,0,0,mc)
         this.PollPreparation()
+        this.PollTask()
+        this.PollJob()
+        this.UpdateMic()
+        this.RefreshResources()
+    }
+
+    ; El micrófono del borde resume las dos cosas: lo que se graba y lo que pasa a texto.
+    UpdateMic() {
+        texting := IsObject(this.task) && this.task.item.percent >= 0 ? this.task.item.percent " %" : ""
+        recording := IsObject(this.job) && this.live.mode = "recording"
+        if recording
+            this.PaintMic("recording",this.live.time,texting)
+        else if IsObject(this.job)
+            this.PaintMic("working",this.live.progress >= 0 ? this.live.progress " %" : "")
+        else
+            this.PaintMic(IsObject(this.task) ? "working" : "idle",texting)
+        if !IsObject(this.job)
+            A_IconTip := IsObject(this.task) ? "Captura · pasando a texto " texting : "Captura · lista"
+    }
+
+    PollJob() {
         if !IsObject(this.job)
             return
         job := this.job
@@ -1345,16 +1354,14 @@ class ClaseCaptura {
         elapsed := (A_TickCount - job.started) // 1000
         clock := status = "recording" ? this.Time(seconds) : this.Time(elapsed)
         percent := Integer(Max(-1, Min(100, Number(progress))))
-        eta := Integer(IniRead(path, "estado", "eta", "-1"))
         this.liveWarning := IniRead(path, "estado", "live_warning", "")
         this.live := {mode: status = "recording" ? "recording" : "working", time: clock, progress: percent,
             system: Integer(IniRead(path, "estado", "level_system", "-1")), mic: Integer(IniRead(path, "estado", "level_mic", "-1")),
-            eta: job.action = "transcribe" ? (percent >= 0 ? this.EtaText(eta, elapsed) : "Leyendo el audio") : message}
+            eta: message}
         footer := (status = "recording" ? "Se guarda en tu equipo" : "Llevamos " clock)
         if this.clock.Text != footer
             this.clock.Text := footer
         this.RefreshHome()
-        this.PaintMic(status = "recording" ? "recording" : "working", status = "recording" ? clock : percent >= 0 ? percent " %" : "")
         A_IconTip := "Captura · " clock " · " message
         project := IniRead(path, "estado", "project", "")
         if project != "" && project != this.project {
@@ -1385,11 +1392,7 @@ class ClaseCaptura {
             this.RecordControls(false)
             this.clock.Text := "Listo · procesamiento local"
             if status != "done" && status != "error" && status != "cancelled" {
-                message := "El motor se cerró sin confirmar el resultado. Abre Mis archivos para revisar los parciales."
-                    . "`nPara depurar: " job.dir "\diagnostico.log (y fallo-nativo.log)"
-                note := FormatTime(, "yyyy-MM-dd HH:mm:ss") " [interfaz] El motor (pid " job.pid ") desapareció sin estado final durante «"
-                    . job.action "». Último mensaje: " this.lastMessage "`n"
-                try FileAppend(note, job.dir "\diagnostico.log", "UTF-8")
+                message := this.CrashNote(job)
             }
             warning := IniRead(path, "estado", "warning", "")
             this.Tell(message (warning != "" ? "`n" warning : ""))
@@ -1400,7 +1403,7 @@ class ClaseCaptura {
             IniWrite(this.project, this.config, "sesion", "project")
             IniWrite(this.source, this.config, "sesion", "source")
             this.UpdateSourceLabel()
-            if status = "done" && (job.action = "transcribe" || job.action = "capture" || job.action = "recover")
+            if status = "done" && (job.action = "capture" || job.action = "recover")
                 this.RememberProject()
             if status = "done" && job.action = "capture" && this.folded
                 TrayTip("Tu grabación está guardada. Pulsa el micrófono para pasarla a texto.","Captura",1)
@@ -1411,14 +1414,7 @@ class ClaseCaptura {
             }
             if status = "done" && job.action = "inspect"
                 this.UpdateDetectedDevices(),this.RefreshRecordingDevices()
-            if job.action = "transcribe" && this.autoQueue {
-                if status != "done"
-                    this.queueErrors.Push(this.source ": " message)
-                if status != "cancelled" && IniRead(path, "estado", "code", "") != "model_missing" && this.NextQueued()
-                    return
-                this.autoQueue := false
-            }
-            if status = "done" && (job.action = "transcribe" || job.action = "apply_polish") {
+            if status = "done" && job.action = "apply_polish" {
                 this.CloseReview()
                 if !this.folded
                     this.Revisar()
@@ -1469,9 +1465,9 @@ class ClaseCaptura {
         this.settings := g,this.fields := Map(),this.settingsGroups := Map(),this.settingsTabs := Map()
         this.Dark(g)
         g.AddText("x20 y18 w500 h28","Hazlo a tu manera").SetFont("s15 bold")
-        tabIcons := ["mic","text","spark","settings"]
-        for i,name in ["Audio","Texto","Notas IA","Más"]
-            this.settingsTabs[name] := this.Button(g,name,tabIcons[i],20+(i-1)*128,62,116,32,ObjBindMethod(this,"SelectSettingsPage",name),"0F0F0F")
+        tabIcons := ["mic","text","gauge","spark","settings"]
+        for i,name in ["Audio","Texto","Equipo","Notas IA","Más"]
+            this.settingsTabs[name] := this.Button(g,name,tabIcons[i],20+(i-1)*101,62,96,32,ObjBindMethod(this,"SelectSettingsPage",name),"0F0F0F")
         before := this.SettingsSnapshot(g)
         g.AddText("x20 y118 w500 h22","¿Qué quieres grabar?")
         audio := g.AddDropDownList("x20 y144 w500 Choose1",["Micrófono y sonido del equipo","Sólo sonido del equipo","Sólo micrófono","Sin audio (sólo video)"])
@@ -1507,6 +1503,16 @@ class ClaseCaptura {
         this.CaptureSettingsPage(g,"Texto",before)
 
         before := this.SettingsSnapshot(g)
+        g.AddText("x20 y112 w500 h22","¿Cuánto puede usar de tu PC al pasar a texto?")
+        this.PowerCards(g,20,140,500,100)
+        this.PowerTips(g,20,252,500,96)
+        this.PcChips(g,20,364,500)
+        g.AddText("x20 y434 w500 h22","Cómo procesar el audio")
+        device := g.AddDropDownList("x20 y460 w500 Choose1",["Automático (recomendado)","Procesador del equipo","Sólo tarjeta NVIDIA"])
+        device.Choose(Map("auto",1,"cpu",2,"cuda",3).Get(this.cfg["device"],1)),this.fields["device"] := device
+        this.CaptureSettingsPage(g,"Equipo",before)
+
+        before := this.SettingsSnapshot(g)
         g.AddText("x20 y118 w500 h62 cAAAAAA","Opcional: crea resúmenes, reúne requisitos y distingue acuerdos y pendientes con IA en tu equipo. La transcripción funciona sin esta opción.")
         g.AddText("x20 y202 w500 h22","Modelo de notas")
         available := this.NoteModels()
@@ -1535,13 +1541,10 @@ class ClaseCaptura {
         fps.Choose(this.cfg["fps"] = "15" ? 1 : this.cfg["fps"] = "30" ? 3 : 2),this.fields["fps"] := fps
         g.AddText("x236 y244 w214 h22","Detener sola a los (minutos)")
         this.fields["limit"] := g.AddEdit("x454 y238 w66 Number Background181818",this.cfg["limit"])
-        g.AddText("x20 y292 w500 h22","Cómo procesar el audio")
-        device := g.AddDropDownList("x20 y318 w500 Choose1",["Automático (recomendado)","Procesador del equipo","Sólo tarjeta NVIDIA"])
-        device.Choose(Map("auto",1,"cpu",2,"cuda",3).Get(this.cfg["device"],1)),this.fields["device"] := device
-        this.fields["anchor"] := this.Switch(g,"Pegar el micrófono al borde de la pantalla","","arrow",20,362,500,38,this.cfg["anchor"],dirty)
-        this.fields["vad"] := this.Switch(g,"Saltar los silencios al pasar a texto","","speaker",20,408,500,38,this.cfg["vad"],dirty)
-        g.AddText("x20 y454 w500 h22 cAAAAAA","Si faltan frases en voces muy bajas, apaga «Saltar los silencios».")
-        this.Button(g,"Actualizaciones","refresh",20,484,220,30,(*) => this.OpenUpdates())
+        this.fields["anchor"] := this.Switch(g,"Pegar el micrófono al borde de la pantalla","","arrow",20,292,500,38,this.cfg["anchor"],dirty)
+        this.fields["vad"] := this.Switch(g,"Saltar los silencios al pasar a texto","","speaker",20,338,500,38,this.cfg["vad"],dirty)
+        g.AddText("x20 y386 w500 h22 cAAAAAA","Si faltan frases en voces muy bajas, apaga «Saltar los silencios».")
+        this.Button(g,"Actualizaciones","refresh",20,424,220,34,(*) => this.OpenUpdates())
         this.CaptureSettingsPage(g,"Más",before)
 
         this.Button(g,"Revisar preparación","check",20,526,208,36,(*) => this.ShowPreparation())
@@ -1870,7 +1873,17 @@ class ClaseCaptura {
             this.StartJob("preview", Map("start",this.rows[this.selected][1]))
     }
 
+    ; La IA de notas y el paso a texto juntos ahogarían la PC.
+    WaitForText() {
+        if !IsObject(this.task)
+            return false
+        this.Flash("Podrás usar la IA cuando termine de pasar a texto «" this.task.item.title "».")
+        return true
+    }
+
     Notes() {
+        if this.WaitForText()
+            return
         if this.dirty {
             this.Tell("Guarda la edición antes de crear notas.")
             return
@@ -1885,7 +1898,7 @@ class ClaseCaptura {
     }
 
     Polish() {
-        if this.Busy()
+        if this.Busy() || this.WaitForText()
             return
         if this.dirty {
             MsgBox("Guarda la edición antes de solicitar la revisión con IA.", "Revisión", "4096 Iconi")
@@ -1999,6 +2012,9 @@ class ClaseCaptura {
             this.Tell("Espera a que se guarden los archivos y vuelve a pulsar Salir.")
             return
         }
+        if (IsObject(this.task) || this.queueRunning)
+            && MsgBox("Todavía se está pasando a texto.`n`n¿Salir de todos modos? Lo avanzado queda guardado y podrás continuar al volver a abrir Captura.","Captura","YesNo Icon? 4096") != "Yes"
+            return
         if this.CanLeaveReview()
             ExitApp()
     }
@@ -2017,6 +2033,8 @@ class ClaseCaptura {
         if IsObject(this.job) {
             try FileOpen(this.job.dir (this.job.action = "capture" ? "\detener" : "\cancelar"), "w").Close()
         }
+        if IsObject(this.task)
+            try FileOpen(this.task.dir "\cancelar","w").Close()
         if !this.folded {
             this.main.GetPos(&x,&y)
             try IniWrite(x,this.config,"ventana","x")

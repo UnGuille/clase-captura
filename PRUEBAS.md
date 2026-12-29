@@ -1,5 +1,14 @@
 # Pruebas de grabación y transcripción
 
+## Grabar mientras se transcribe y niveles de recursos — 0.4.0
+
+- **52 regresiones Python**; las nuevas cubren los tres niveles, el cambio a media transcripción, la división en frases y la corrección de tramos repetidos.
+- Recorrido real de la aplicación en Windows 11 (8 núcleos, 24 GB, sin CUDA), con voz sintética: fila de tres archivos, uno dañado; grabación del sonido del equipo iniciada y guardada mientras se transcribía; el archivo dañado quedó señalado y los demás terminaron.
+- También se comprobó: detener un audio y retomarlo, quitar uno de la fila, cerrar la app a media transcripción y continuar al volver a abrirla.
+- Junta sintética de 15 minutos: se empezó en «Al máximo» y se bajó a «Equilibrado» sin reiniciar; la prioridad del proceso cambió al momento, también al ceder ante una grabación.
+- Tiempo para 158 s de voz con `small` en CPU: 31,3 s con 4 hilos y 18,4 s con «Al máximo» (1,17 y 1,52 GB de pico). Similitud del texto entre ambos: 0,994.
+- **Sin comprobar:** un equipo físico de 8 GB o menos, y una NVIDIA con CUDA utilizable. La ventana para PC modestas se revisó simulando 2 núcleos y 4 GB.
+
 ## Actualización automática y selector de reunión — 0.2.0
 
 [La comprobación completa de esta versión pasó en CI](https://github.com/UnGuille/clase-captura/actions/runs/46993014745).

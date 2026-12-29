@@ -278,6 +278,54 @@ class LongMeetingTests(unittest.TestCase):
         self.assertIn("sin código", motor.describe_exit(None))
 
 
+class ResourceTests(unittest.TestCase):
+    def word(self, start, end, text):
+        return SimpleNamespace(start=start, end=end, word=text)
+
+    def test_levels_use_more_or_less_of_the_computer(self):
+        self.assertEqual(motor.resource_plan("low", 8, 16), (2, 0))
+        self.assertEqual(motor.resource_plan("normal", 8, 16), (4, 0))
+        self.assertEqual(motor.resource_plan("high", 8, 16), (8, motor.BATCH_SIZE))
+        self.assertEqual(motor.resource_plan("low", 1, 16)[0], 1)
+        # Sin memoria libre, con NVIDIA o sin filtro de silencios no se procesan varios tramos a la vez.
+        self.assertEqual(motor.resource_plan("high", 2, 1.2), (2, 0))
+        self.assertEqual(motor.resource_plan("high", 8, 16, "cuda")[1], 0)
+        self.assertEqual(motor.resource_plan("high", 8, 16, "cpu", False)[1], 0)
+        self.assertGreaterEqual(motor.physical_cores(), 1)
+
+    def test_level_can_change_while_transcribing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            main = SimpleNamespace(directory=folder, args={"power": "low"}, child=False)
+            child = SimpleNamespace(directory=folder / "cpu", args={"power": "low"}, child=True)
+            self.assertEqual(motor.chosen_power(main), "low")
+            (folder / "potencia").write_text("high", encoding="utf-8")
+            self.assertEqual((motor.chosen_power(main), motor.chosen_power(child)), ("high", "high"))
+            (folder / "potencia").write_text("otra cosa", encoding="utf-8")
+            self.assertEqual(motor.chosen_power(main), "normal")
+
+    def test_long_segments_become_sentences_without_losing_words(self):
+        words = [self.word(0, 1, " Hola"), self.word(1, 2, " a todos."), self.word(2, 3, " Empezamos"), self.word(5, 6, " la junta.")]
+        pieces = motor.split_sentences(SimpleNamespace(start=0, end=6, text="", words=words))
+        self.assertEqual([p[2].strip() for p in pieces], ["Hola a todos.", "Empezamos", "la junta."])
+        self.assertEqual((pieces[0][:2], pieces[-1][:2]), ((0, 2), (5, 6)))
+        self.assertEqual(motor.split_sentences(SimpleNamespace(start=1, end=2, text="Sí.", words=None)), [(1, 2, "Sí.")])
+
+    def test_repeated_text_is_redone_the_careful_way(self):
+        import numpy as np
+        good = SimpleNamespace(start=0, end=2, text=" Bien.", words=None, compression_ratio=1.2, avg_logprob=-.2)
+        loop = SimpleNamespace(start=30, end=40, text=" no no no", words=None, compression_ratio=9, avg_logprob=-.2)
+        info = SimpleNamespace(language="es")
+        model = mock.Mock()
+        model.transcribe.return_value = (iter([SimpleNamespace(start=1, end=3, text=" Corregido.")]), info)
+        with mock.patch("faster_whisper.BatchedInferencePipeline") as pipeline:
+            pipeline.return_value.transcribe.return_value = (iter([good, loop]), info)
+            result, _ = motor.batched_segments(model, np.zeros(60 * 16000, dtype="float32"), "es", {}, 4)
+            segments = list(result)
+        self.assertEqual([(s.start, s.end, s.text) for s in segments], [(0, 2, " Bien."), (31, 33, " Corregido.")])
+        self.assertEqual(len(model.transcribe.call_args.args[0]), 10 * 16000)
+
+
 class ReviewTests(unittest.TestCase):
     def project_job(self, directory):
         folder = Path(directory)

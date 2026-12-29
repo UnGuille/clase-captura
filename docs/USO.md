@@ -33,7 +33,7 @@ Arriba están los iconos de **Tus sesiones**, **Ajustes** y **Ocultar**, con ayu
 
 Los errores habituales proponen un paso concreto: preparar una voz faltante, elegir otro archivo si no tiene audio legible, revisar el micrófono, usar el procesador si falla NVIDIA o consultar los archivos si no se pudo guardar. Los proyectos originales se mantienen al reintentar.
 
-Los ajustes se distribuyen en **Audio**, **Texto**, **Notas IA** y **Más**. Puedes cambiar de sección sin reconstruir ni cerrar la ventana. Los campos de contexto y glosario son opcionales.
+Los ajustes se distribuyen en **Audio**, **Texto**, **Equipo**, **Notas IA** y **Más**. Puedes cambiar de sección sin reconstruir ni cerrar la ventana. Los campos de contexto y glosario son opcionales.
 
 ## Micrófono flotante
 
@@ -65,7 +65,25 @@ Puedes activar **Grabar también la pantalla** en Ajustes → Más, elegir monit
 
 ## Abrir archivos y arrastrar y soltar
 
-**Abrir archivo** acepta uno o varios medios. También puedes **soltarlos sobre el micrófono o el panel**. Pulsa **Pasar a texto** para procesarlos. Si son varios, pasan por una cola uno por uno; **Tus sesiones** permite abrir proyectos anteriores. Al terminar uno, el botón principal permite continuar con los siguientes. Soltar archivos durante una tarea los añade sin interrumpirla; si estaba transcribiendo, continúa con ellos al terminar.
+**Abrir archivo** acepta uno o varios medios. También puedes **soltarlos sobre el micrófono o el panel**. Pulsa **Pasar a texto** para procesarlos. Si son varios, pasan a texto uno por uno; **Tus sesiones** permite abrir proyectos anteriores. Soltar archivos mientras se graba o se pasa a texto los agrega a la fila sin interrumpir nada.
+
+## Grabar mientras se pasa a texto
+
+Pasar a texto ocurre en segundo plano: puedes grabar, abrir otra sesión o corregir un texto mientras tanto. El panel muestra una franja con el porcentaje, el nombre, cuántos audios son y cuánto falta. Púlsala para ver la fila completa, agregar otro audio, quitar uno o detener el que está en curso; lo avanzado se conserva. Mientras grabas, la transcripción cede el procesador y avanza más despacio.
+
+Si cierras Captura con audios pendientes, al volver a abrirla aparece **Continuar**. La IA de notas y corrección espera a que termine el audio en curso.
+
+## Cuánto puede usar de tu PC
+
+La primera vez que pasas un audio a texto en una PC sin una NVIDIA que se pueda usar, con 8 GB de memoria o menos, o con 4 núcleos o menos, Captura muestra lo que detectó y te deja elegir:
+
+| Opción | Qué hace |
+|---|---|
+| **Tranquilo** | Hasta 2 núcleos. Tarda más y casi no se nota. |
+| **Equilibrado** | Hasta 4 núcleos. Puedes seguir trabajando. Es lo inicial. |
+| **Al máximo** | Todos los núcleos y varios tramos a la vez si hay 2 GB de memoria libre. Conviene cerrar el navegador, juegos y programas pesados, y conectar el cargador. |
+
+Se cambia en **Ajustes → Equipo** o desde la ventana de la fila, también a media transcripción: la prioridad cambia al momento y los núcleos en el siguiente bloque de unos 10 minutos.
 
 El selector incluye MP4, MKV, MOV, AVI, WebM, M4V, MPEG, MPG, MTS, M2TS, TS, WMV, FLV, 3GP, MXF, MP3, WAV, M4A, AAC, FLAC, OGG, Opus, WMA, AIF/AIFF, AMR, M4B, MP2, AC3, CAF y WEBA. Puedes elegir otros con «Todos los archivos»: la compatibilidad real depende de FFmpeg y de que tengan una pista de audio legible. Archivos incompletos, protegidos o sin sonido pueden rechazarse.
 

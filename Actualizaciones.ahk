@@ -116,7 +116,7 @@
 
     CanUpdateNow() {
         return !this.updateApplying && !IsObject(this.updateJob) && !this.starting && !IsObject(this.job) && !IsObject(this.setupJob) && !IsObject(this.historyTask)
-            && !this.dirty && !this.settingsDirty && this.pendingFiles.Length = 0 && !this.updateDevelopment
+            && !this.dirty && !this.settingsDirty && !IsObject(this.task) && !this.queueRunning && !this.updateDevelopment
     }
 
     ApplyUpdate(manual := false) {

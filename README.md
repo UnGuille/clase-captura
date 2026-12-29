@@ -11,9 +11,9 @@ Aplicación de escritorio para Windows, pensada para reuniones de requisitos, en
 
 **[Descargar instalador para Windows](https://github.com/UnGuille/clase-captura/releases/latest/download/Captura-Setup-x64.exe)** · [Todas las descargas](https://github.com/UnGuille/clase-captura/releases/latest) · [Guía de uso](docs/USO.md) · [Arquitectura](docs/ARQUITECTURA.md) · [Pruebas](PRUEBAS.md)
 
-![Panel de Captura](docs/images/panel.png) ![Grabando una junta](docs/images/grabando.png)
+![Panel de Captura](docs/images/panel.png) ![Grabando una junta mientras otra pasa a texto](docs/images/grabando.png)
 
-Ventana real de la aplicación con datos ficticios, capturada en la prueba automatizada de Windows.
+Ventanas reales de la aplicación con datos ficticios.
 
 ## Instalar
 
@@ -33,6 +33,8 @@ La preparación inicial requiere internet, espacio en disco y puede descargar ci
 - **Grabar una reunión:** pantalla completa o región, sonido de la reunión y micrófono seleccionables por separado. Con pantalla se guarda MP4; sin ella, M4A.
 - **Teams, Google Meet y Zoom:** se captura lo que suena en la salida elegida, incluidos auriculares. Usa el mismo dispositivo que en la reunión; no requiere conectarse a sus cuentas.
 - **Aguantar juntas largas:** hasta 10 horas de grabación. Si se desconecta un audífono, se bloquea la pantalla o se apaga la PC, lo grabado se conserva y se puede recuperar.
+- **Grabar mientras otra grabación pasa a texto:** una fila muestra cuál va, qué porcentaje lleva, cuánto falta y cuántas son.
+- **Elegir cuánto usa de tu PC:** Tranquilo, Equilibrado o Al máximo, con la memoria y el procesador libres a la vista.
 - **Importar medios:** MP4, MKV, MOV, WebM, MP3, WAV, M4A, FLAC y otros formatos leídos por FFmpeg. Arrastra uno o varios archivos; sólo se extrae su audio.
 - **Transcribir localmente:** faster-whisper, idioma automático, vocabulario contextual, CPU y reintento automático si NVIDIA falla.
 - **Revisar y exportar:** editar frases, escuchar fragmentos y guardar TXT, SRT, JSON, Markdown o Word. Los tiempos son aproximados.
@@ -49,6 +51,8 @@ El micrófono se puede arrastrar y plegar sin interrumpir tareas. El panel, el e
 <summary>Ver las opciones de grabación y actualizaciones</summary>
 
 ![Pantalla, sonido de la reunión y micrófono](docs/images/grabacion.png)
+
+![Fila de audios que pasan a texto](docs/images/fila.png) ![Cuánto puede usar de tu PC](docs/images/recursos.png)
 
 ![Control de actualizaciones automáticas](docs/images/actualizaciones.png)
 

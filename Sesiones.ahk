@@ -57,6 +57,10 @@
             return false
         if action != "list" && this.Busy()
             return false
+        if action != "list" && this.queueRunning && IsObject(this.QueuedItem(path)) {
+            this.historyStatus.Text := "Esta sesión se está pasando a texto. Podrás cambiarla al terminar."
+            return false
+        }
         if !FileExist(this.python) {
             this.pendingAction := "history",this.ShowPreparation()
             return false

@@ -29,6 +29,12 @@ SmokeWait(app) {
         SmokeAssert(IniRead(task.dir "\estado.ini","estado","state","") = "done",app.historyStatus.Text)
 }
 
+SmokeImage(app,window,name) {
+    window.Show(),Sleep(200)
+    command := 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' A_ScriptDir '\__capturar_ci.ps1" -Handle ' window.Hwnd ' -Destino "' app.data '\' name '.png"'
+    SmokeAssert(RunWait(command,A_ScriptDir,"Hide") = 0,"No se pudo crear la imagen de " name)
+}
+
 SmokeRun() {
     global Captura
     app := Captura
@@ -84,17 +90,30 @@ SmokeRun() {
     SetTimer(app.poller,0)
     app.settingsDirty := false,app.job := {action:"capture"}
     SmokeAssert(!app.CanUpdateNow(),"No actualizar durante una grabación.")
-    app.job := 0
+    ; Una transcripción en segundo plano no impide grabar ni abrir otra sesión.
+    app.job := 0,app.task := {action:"transcribe",dir:app.data,pid:ProcessExist(),started:A_TickCount,cancelled:0,yielding:false,item:app.NewQueueItem("C:\demo\Junta con el cliente.m4a")}
+    app.task.item.state := "active",app.task.item.percent := 42,app.task.item.detail := "Faltan unos 12 min",app.queueRunning := true
+    app.queue := [app.NewQueueItem("C:\demo\Clase de historia.mp3"),app.NewQueueItem("C:\demo\Idea para el portal.m4a")]
+    SmokeAssert(!app.Busy(),"Pasar a texto no debe bloquear una grabación.")
+    SmokeAssert(!app.CanUpdateNow(),"No actualizar mientras se pasa a texto.")
+    SmokeAssert(app.QueueTotal() = 3 && IsObject(app.QueuedItem("","C:\demo\Clase de historia.mp3")),"La fila debe contar sus audios.")
+    app.RefreshHome(),app.UpdateMic(),SmokeAssert(app.strip.Visible && !app.steps.Visible,"Falta el avance en el panel.")
+    app.ShowQueue(),SmokeImage(app,app.main,"panel-fila"),SmokeImage(app,app.queueWindow,"fila"),app.queueWindow.Hide()
+    app.RemoveQueueItem(app.queue[1]),SmokeAssert(app.queue.Length = 1,"Debe poder quitarse un audio de la fila.")
+    app.task := 0,app.queueRunning := false,app.queue := [],app.RefreshHome()
+    SmokeAssert(!app.strip.Visible && app.steps.Visible,"El panel debe volver a la normalidad.")
+    app.ShowResources()
+    for level in ["low","high","normal"]
+        app.ChoosePower(level),SmokeAssert(IniRead(app.config,"ajustes","power","") = level,"No se guardó el nivel de recursos.")
+    app.ChoosePower("high"),SmokeImage(app,app.resourcesWindow,"recursos"),app.CloseResources()
     SetTimer(app.poller,400)
     app.OpenUpdates(),app.updateWindow.Hide()
     SmokeAssert(!app.ApplyUpdate(),"No instalar sin una actualización descargada.")
     app.Plegar(),app.ShowMain(true),app.ShowSessions(),SmokeWait(app)
     ; Imágenes sólo de ventanas propias y con los datos ficticios anteriores.
     for pair in [[app.main,"panel"],[app.sessionsWindow,"historial"],[app.recordingWindow,"grabacion"],[app.updateWindow,"actualizaciones"]] {
-        pair[1].Show(),Sleep(200)
-        command := 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' A_ScriptDir '\__capturar_ci.ps1" -Handle ' pair[1].Hwnd ' -Destino "' app.data '\' pair[2] '.png"'
-        SmokeAssert(RunWait(command,A_ScriptDir,"Hide") = 0,"No se pudo crear la imagen de " pair[2])
+        SmokeImage(app,pair[1],pair[2])
     }
-    FileAppend("OK: inicio, historial, búsqueda, nombre, eliminación de audio, restauración, editor, ajustes, plegado, opciones de reunión y actualización sin interrumpir tareas.",app.data "\smoke-ok.txt","UTF-8")
+    FileAppend("OK: inicio, historial, búsqueda, nombre, eliminación de audio, restauración, editor, ajustes, plegado, opciones de reunión, fila en segundo plano, recursos y actualización sin interrumpir tareas.",app.data "\smoke-ok.txt","UTF-8")
     ExitApp(0)
 }
