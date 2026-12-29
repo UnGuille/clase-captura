@@ -1,6 +1,6 @@
 # Cambios
 
-## Próxima versión
+## 0.5.1 — 2026-12-28
 
 - Las actualizaciones ya no dependen de abrir un instalador, que el Control inteligente de aplicaciones de Windows 11 puede bloquear. Captura descarga su paquete oficial, comprueba que sea el publicado y reemplaza sólo sus propios archivos.
 - Si algo falla a media actualización, vuelve a la versión que tenías.

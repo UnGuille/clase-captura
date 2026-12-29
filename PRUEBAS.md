@@ -1,6 +1,6 @@
 # Pruebas de grabación y transcripción
 
-## Actualizar sin instalador — próxima versión
+## Actualizar sin instalador — 0.5.1
 
 - **37 comprobaciones del actualizador**: paquetes con ejecutables, rutas externas, otra versión o incompletos se rechazan sin cambiar nada; un archivo ocupado a media copia devuelve la versión anterior.
 - En Windows 11 con el Control inteligente de aplicaciones activado, que había bloqueado el instalador de 0.5.0, una copia de 0.4.0 pasó a 0.5.0 con el paquete público, sin bloqueos.
