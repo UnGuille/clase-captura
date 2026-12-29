@@ -131,11 +131,11 @@ class ClaseCaptura {
         this.python := A_ScriptDir "\.venv\Scripts\python.exe"
         this.job := 0, this.project := "", this.source := "", this.state := "idle", this.starting := false
         this.folded := true, this.mainShown := false, this.iconReady := false
-        this.settings := 0, this.review := 0, this.rows := [], this.selected := 0, this.aiWindow := 0
+        this.settings := 0, this.review := 0, this.reviewKeys := 0, this.rows := [], this.selected := 0, this.aiWindow := 0
         this.pendingAI := false
         this.dirty := false, this.loading := false, this.buttons := Map(), this.requestStop := false, this.shareVisible := false
         this.windows := Map(), this.sizes := Map(), this.recordButtonsVisible := false, this.needsModel := false
-        this.InitQueue(),this.InitResources()
+        this.InitQueue(),this.InitResources(),this.InitKeys()
         this.setupJob := 0, this.setupWindow := 0, this.detailsWindow := 0, this.sessionsWindow := 0
         this.historyTask := 0, this.historyRows := [], this.historyShown := [], this.historyLoading := false, this.historyDeleteWnd := 0
         this.coreReady := false, this.modelReady := false, this.environmentState := "unknown"
@@ -147,7 +147,7 @@ class ClaseCaptura {
         this.cfg := Map("output", A_MyDocuments "\Clase Captura", "model", "small", "device", "auto",
             "language", "auto", "audio", "both", "screen", "0", "fps", "20", "limit", "240",
             "mic_id", "", "system_id", "", "ollama", "", "monitor", "1", "region", "",
-            "context", "", "vocabulary", "", "anchor", "1", "vad", "1", "auto_update", "1", "power", "normal")
+            "context", "", "vocabulary", "", "anchor", "1", "vad", "1", "auto_update", "1", "power", "normal", "keys", "1", "folder", "")
         for key, value in this.cfg
             this.cfg[key] := IniRead(this.config, "ajustes", key, value)
         if !this.PowerNames().Has(this.cfg["power"])
@@ -178,6 +178,7 @@ class ClaseCaptura {
         }
         if this.project != ""
             this.RememberProject()
+        this.InitFolders()
         this.InitUpdates()
         this.Build()
         this.RestoreQueue()
@@ -187,6 +188,8 @@ class ClaseCaptura {
         OnMessage(0x201, this.pointerCallback)
         this.hoverCallback := ObjBindMethod(this, "Hover")
         OnMessage(0x200, this.hoverCallback)
+        this.wheelCallback := ObjBindMethod(this, "Wheel")
+        OnMessage(0x20A, this.wheelCallback)
         if this.source != ""
             this.UpdateSourceLabel()
         this.Tray()
@@ -243,6 +246,8 @@ class ClaseCaptura {
         this.livePanel.Visible := false
         this.fileLabel := g.AddText("x18 y232 w364 h24 +0x4000 +0x80", "Captura lo importante")
         this.fileLabel.SetFont("s11 bold")
+        this.folderChip := this.Button(g, "", "", 252, 230, 130, 26, (*) => this.ChipClicked(), "0F0F0F", "folderchip")
+        this.folderChip.Visible := false
         this.subtitle := g.AddText("x18 y258 w364 h40 cAAAAAA", "Graba una reunión o suelta aquí un audio o video.")
         this.message := g.AddEdit("x0 y0 w1 h1 Hidden ReadOnly", this.lastMessage)
         this.progress := g.AddProgress("x16 y224 w368 h2 -Border -E0x200 cFF0033 Background272727", 0)
@@ -257,6 +262,8 @@ class ClaseCaptura {
         this.clock := g.AddText("x18 y400 w270 h20 c8A8A8A", "En tu equipo · sin subir archivos")
         this.clock.SetFont("s9")
         this.detailsButton := this.Button(g, "Detalles", "", 304, 396, 80, 26, (*) => this.ShowDetails(), "0F0F0F")
+        this.mainKeys := this.KeyStrip(g, 18, 426, 364, 30, this.MainHints())
+        this.mainKeys.Visible := this.cfg["keys"] = "1"
         for control in [this.progress,this.primaryButton,this.cancelButton,this.copyButton,this.wordButton,this.filesButton]
             control.Visible := false
         g.OnEvent("Close", (*) => this.Plegar())
@@ -269,7 +276,12 @@ class ClaseCaptura {
             IniWrite(400, this.config, "tamano_main", "w"), IniWrite(430, this.config, "tamano_main", "h")
             IniWrite("1", this.config, "interfaz", "inicio_v3")
         }
-        this.RegisterWindow(g, "main", 360, 430, 400, 430)
+        ; La fila de teclas se suma al alto que ya tenía la persona.
+        if IniRead(this.config, "interfaz", "teclas_v1", "0") != "1" {
+            try IniWrite(Integer(IniRead(this.config, "tamano_main", "h", "430"))+this.KeysHeight(), this.config, "tamano_main", "h")
+            IniWrite("1", this.config, "interfaz", "teclas_v1")
+        }
+        this.RegisterWindow(g, "main", 360, 430+this.KeysHeight(), 400, 430+this.KeysHeight())
         small := Gui("-Caption +AlwaysOnTop +ToolWindow", "Captura · micrófono")
         if EnvGet("CLASE_CAPTURA_TEST_UI") = "1"
             small.Opt("-ToolWindow +E0x40000")
@@ -446,6 +458,8 @@ class ClaseCaptura {
 
     ResizeMain(width, height) {
         inner := width-32, col := (inner-12)/2, third := (inner-20)/3
+        this.MoveControl(this.mainKeys,18,height-34,inner-4,30)
+        height -= this.KeysHeight()
         this.mainTitle.Move(18,13,width-150,24)
         this.MoveControl(this.historyButton,width-120,8,32,32)
         this.MoveControl(this.settingsButton,width-82,8,32,32)
@@ -455,7 +469,8 @@ class ClaseCaptura {
         this.MoveControl(this.steps,16,164,inner,54)
         this.MoveControl(this.strip,16,164,inner,54)
         this.MoveControl(this.livePanel,16,52,inner,this.liveCompact ? 104 : 166)
-        this.fileLabel.Move(18,232,inner-4,24)
+        this.fileLabel.Move(18,232,inner-4-(this.folderChip.Visible ? 132 : 0),24)
+        this.MoveControl(this.folderChip,width-148,230,130,26)
         ; Con la fila de compartir el botón principal sube; sin ella queda abajo.
         action := height-(this.shareVisible ? 124 : 82)
         this.subtitle.Move(18,258,inner-4,Max(36,action-266))
@@ -509,6 +524,7 @@ class ClaseCaptura {
         MouseGetPos(&x, &y)
         this.revealX := x, this.revealY := y
         g.Show(options (focus ? "" : " NoActivate"))
+        SetTimer(this.keyWatcher,60)
     }
 
     ; Pasar el mouse por una ventana de Captura le da el teclado; que aparezca bajo el cursor quieto, no.
@@ -557,6 +573,7 @@ class ClaseCaptura {
     Hover(wParam := 0, lParam := 0, msg := 0, hwnd := 0) {
         if msg = 0x200
             this.FocusOnHover(hwnd)
+        this.HoverGrid(hwnd)
         next := this.buttons.Has(hwnd) ? hwnd : 0
         if next = this.hovered
             return
@@ -589,6 +606,11 @@ class ClaseCaptura {
             this.buttons.Delete(hwnd)
         if this.windows.Has(g.Hwnd)
             this.windows.Delete(g.Hwnd)
+        strips := []
+        for control in this.keyStrips
+            if control.Gui.Hwnd != g.Hwnd
+                strips.Push(control)
+        this.keyStrips := strips
         g.Destroy()
     }
 
@@ -602,6 +624,7 @@ class ClaseCaptura {
         tray.Add("Grabar / detener", (*) => this.Grabar())
         tray.Add("Elegir pantalla y audio", (*) => this.OpenRecording())
         tray.Add("Ajustes", (*) => this.OpenSettings())
+        tray.Add("Teclas útiles", (*) => this.ShowKeys())
         tray.Add("Actualizaciones", (*) => this.OpenUpdates())
         tray.Add("Ver estado completo", (*) => MsgBox(this.lastMessage, "Estado de Captura", "4096"))
         tray.Add("Salir", (*) => this.Salir())
@@ -655,7 +678,7 @@ class ClaseCaptura {
             this.review.Hide()
         if IsObject(this.aiWindow)
             this.aiWindow.Hide()
-        for panel in [this.setupWindow,this.detailsWindow,this.sessionsWindow,this.updateWindow,this.recordingWindow,this.queueWindow,this.resourcesWindow]
+        for panel in [this.setupWindow,this.detailsWindow,this.sessionsWindow,this.updateWindow,this.recordingWindow,this.queueWindow,this.resourcesWindow,this.pickerWindow,this.styleWindow,this.keysWindow]
             if IsObject(panel)
                 panel.Hide()
         this.ShowIcon()
@@ -833,7 +856,7 @@ class ClaseCaptura {
         this.Enable(this.importButton,!working && !(preparing && this.setupJob.mode = "install"))
         ; Un solo botón rojo a la vez: el siguiente paso.
         this.SetButton(this.recordButton,"Grabar",action = "" || action = "queue" ? "FF0033" : "212121")
-        this.UpdateQueueWindow()
+        this.UpdateQueueWindow(),this.UpdateFolderChip(),this.SetHints(this.mainKeys,this.MainHints())
     }
 
     Unfinished() {
@@ -930,6 +953,8 @@ class ClaseCaptura {
     #Include Grabacion.ahk
     #Include Recursos.ahk
     #Include Cola.ahk
+    #Include Teclas.ahk
+    #Include Carpetas.ahk
 
     LoadSession(path) {
         if this.Busy() || !this.CanLeaveReview()
@@ -1369,6 +1394,8 @@ class ClaseCaptura {
             ; Guardarlo ya: tras un apagón, al abrir de nuevo se ofrece recuperar la grabación.
             IniWrite(project, this.config, "sesion", "project")
             IniWrite("", this.config, "sesion", "source")
+            if job.action = "capture"
+                this.FileNewSession(project)
         }
         if job.cancelled && A_TickCount-job.cancelled > 20000 && ProcessExist(job.pid) {
             if MsgBox("El motor todavía está ocupado. ¿Forzar su cierre? Se conservarán los archivos parciales. No se borrará ninguna grabación.", "Cancelar", "YesNo Icon?") = "Yes"
@@ -1544,7 +1571,8 @@ class ClaseCaptura {
         this.fields["anchor"] := this.Switch(g,"Pegar el micrófono al borde de la pantalla","","arrow",20,292,500,38,this.cfg["anchor"],dirty)
         this.fields["vad"] := this.Switch(g,"Saltar los silencios al pasar a texto","","speaker",20,338,500,38,this.cfg["vad"],dirty)
         g.AddText("x20 y386 w500 h22 cAAAAAA","Si faltan frases en voces muy bajas, apaga «Saltar los silencios».")
-        this.Button(g,"Actualizaciones","refresh",20,424,220,34,(*) => this.OpenUpdates())
+        this.Button(g,"Teclas útiles","keyboard",20,424,240,34,(*) => this.ShowKeys())
+        this.Button(g,"Actualizaciones","refresh",280,424,240,34,(*) => this.OpenUpdates())
         this.CaptureSettingsPage(g,"Más",before)
 
         this.Button(g,"Revisar preparación","check",20,526,208,36,(*) => this.ShowPreparation())
@@ -1799,10 +1827,12 @@ class ClaseCaptura {
             ["Crear resumen","spark",(*) => this.Notes()], ["Corregir con IA","rename",(*) => this.Polish()], ["Ver original","clock",(*) => this.ViewOriginal()]]
             this.reviewButtons.Push(this.Button(g, data[1], data[2], 16+(i-1)*110, 448, 104, 38, data[3], i = 1 ? "FF0033" : "272727"))
         this.reviewHint := g.AddText("x16 y500 w788 h40 cAAAAAA", "Pulsa una frase para corregirla abajo y luego Guardar. Escuchar reproduce 15 segundos desde esa frase.")
+        this.reviewKeys := this.KeyStrip(g, 16, 540, 788, 30, [[["Ctrl","S"],"Guardar"],[["Ctrl","Espacio"],"Escuchar la frase"],[["F1"],"Más"]])
+        this.reviewKeys.Visible := this.cfg["keys"] = "1"
         g.OnEvent("Close", (*) => this.HideReview())
         g.OnEvent("Escape", (*) => this.HideReview())
         this.ThemeControls(g)
-        this.RegisterWindow(g, "review", 600, 460, 820, 550)
+        this.RegisterWindow(g, "review", 600, 460+this.KeysHeight(), 820, 550+this.KeysHeight())
         this.main.GetPos(&x, &y)
         this.Place(g, x, y, this.sizes["review"].w, this.sizes["review"].h)
         if this.rows.Length {
@@ -1812,8 +1842,10 @@ class ClaseCaptura {
     }
 
     ResizeReview(minMax, width, height) {
-        if minMax = -1 || !IsObject(this.reviewHint)
+        if minMax = -1 || !IsObject(this.reviewKeys)
             return
+        this.MoveControl(this.reviewKeys,16,height-34,Min(460,width-32),30)
+        height -= this.KeysHeight()
         columns := width >= 1000 ? 7 : 4
         rows := Ceil(this.reviewButtons.Length/columns)
         listHeight := Max(140,height-210-rows*44)
@@ -1991,7 +2023,7 @@ class ClaseCaptura {
         this.aiWindow := 0
         if IsObject(this.review)
             this.DestroyGui(this.review)
-        this.review := 0, this.dirty := false, this.selected := 0
+        this.review := 0, this.dirty := false, this.selected := 0, this.reviewKeys := 0
     }
 
     Salir() {

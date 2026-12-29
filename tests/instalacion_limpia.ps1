@@ -7,7 +7,7 @@ $testRoot = Join-Path $env:RUNNER_TEMP ('captura-' + [guid]::NewGuid().ToString(
 $appFolder = Join-Path $testRoot 'aplicacion'
 $setup = Start-Process -FilePath $Instalador -ArgumentList ('/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="' + $appFolder + '"') -WindowStyle Hidden -PassThru -Wait
 if ($setup.ExitCode -ne 0) { throw 'El instalador no terminó correctamente.' }
-foreach ($name in @('ClaseCaptura.ahk','Diseno.ahk','Sesiones.ahk','Grabacion.ahk','Actualizaciones.ahk','Recursos.ahk','Cola.ahk','Actualizar.ps1','historial.py','Iniciar.ps1','assets\captura.ico')) {
+foreach ($name in @('ClaseCaptura.ahk','Diseno.ahk','Sesiones.ahk','Grabacion.ahk','Actualizaciones.ahk','Recursos.ahk','Cola.ahk','Teclas.ahk','Carpetas.ahk','Actualizar.ps1','historial.py','Iniciar.ps1','assets\captura.ico')) {
     if (-not (Test-Path -LiteralPath (Join-Path $appFolder $name))) { throw ('Falta en el paquete: ' + $name) }
 }
 $env:CLASE_CAPTURA_DATA = Join-Path $testRoot 'datos'
@@ -45,7 +45,7 @@ if (-not $ui.WaitForExit(120000)) { Stop-Process -Id $ui.Id; throw 'La prueba de
 $ui.WaitForExit()
 $reportFolder = Join-Path $repository 'tests\artifacts\instalacion'
 [void][IO.Directory]::CreateDirectory($reportFolder)
-foreach ($name in @('panel.png','historial.png','grabacion.png','actualizaciones.png','panel-fila.png','fila.png','recursos.png','smoke-ok.txt','smoke-error.txt')) {
+foreach ($name in @('panel.png','historial.png','grabacion.png','actualizaciones.png','panel-fila.png','fila.png','recursos.png','teclas.png','carpetas.png','carpeta.png','smoke-ok.txt','smoke-error.txt')) {
     $report = Join-Path $env:CLASE_CAPTURA_DATA $name
     if (Test-Path -LiteralPath $report) { Copy-Item -LiteralPath $report -Destination $reportFolder }
 }
@@ -67,4 +67,4 @@ $reportFolder = Join-Path $repository 'tests\artifacts\instalacion'
 Copy-Item -LiteralPath (Join-Path $env:CLASE_CAPTURA_DATA 'smoke-ok.txt') -Destination $reportFolder
 Copy-Item -LiteralPath (Join-Path $testRoot 'medios\resultado.json') -Destination $reportFolder
 Copy-Item -LiteralPath (Join-Path $testRoot 'pantalla\resultado.json') -Destination (Join-Path $reportFolder 'pantalla-resultado.json')
-foreach ($name in @('panel.png','historial.png','grabacion.png','actualizaciones.png','panel-fila.png','fila.png','recursos.png')) { Copy-Item -LiteralPath (Join-Path $env:CLASE_CAPTURA_DATA $name) -Destination $reportFolder }
+foreach ($name in @('panel.png','historial.png','grabacion.png','actualizaciones.png','panel-fila.png','fila.png','recursos.png','teclas.png','carpetas.png','carpeta.png')) { Copy-Item -LiteralPath (Join-Path $env:CLASE_CAPTURA_DATA $name) -Destination $reportFolder }

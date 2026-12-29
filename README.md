@@ -39,18 +39,22 @@ La preparación inicial requiere internet, espacio en disco y puede descargar ci
 - **Transcribir localmente:** faster-whisper, idioma automático, vocabulario contextual, CPU y reintento automático si NVIDIA falla.
 - **Revisar y exportar:** editar frases, escuchar fragmentos y guardar TXT, SRT, JSON, Markdown o Word. Los tiempos son aproximados.
 - **Gestionar el historial:** buscar todas tus sesiones, renombrarlas y abrirlas desde un mismo lugar.
+- **Organizar en carpetas con emoji y color:** varias sesiones a la vez, y una carpeta fija para las próximas. Tus archivos no cambian de lugar.
+- **Aprender las teclas con sólo verlas:** aparecen en pequeño al pie de cada ventana y se encienden al pulsarlas. F1 muestra todas; se pueden ocultar.
 - **Eliminar por separado:** sólo el texto y notas, sólo el audio propio, o la sesión completa. Papelera de Captura con restauración; los originales importados desde otras carpetas se conservan.
 - **Crear notas con IA local:** sugerencias de corrección comparables antes de aceptar y resúmenes de requisitos, decisiones y pendientes con Ollama.
 - **Actualizar automáticamente:** las versiones instaladas buscan una edición estable una vez al día y la aplican al quedar plegadas, sin tareas ni ediciones pendientes. Puedes desactivarlo o buscar manualmente en Ajustes → Más → Actualizaciones.
 
 El micrófono se puede arrastrar y plegar sin interrumpir tareas. El panel, el editor y los ajustes se redimensionan desde sus bordes. **Ctrl + Alt + F9** graba/detiene; **F10** con los mismos modificadores pliega; **F11** recupera el panel en el centro.
 
-![Historial: buscar, abrir, renombrar y eliminar por separado](docs/images/historial.png)
+![Historial: carpetas con emoji y color, buscar, abrir, renombrar y eliminar por separado](docs/images/historial.png)
 
 <details>
 <summary>Ver las opciones de grabación y actualizaciones</summary>
 
 ![Pantalla, sonido de la reunión y micrófono](docs/images/grabacion.png)
+
+![Emoji y color de una carpeta](docs/images/carpeta.png) ![Teclas útiles](docs/images/teclas.png)
 
 ![Fila de audios que pasan a texto](docs/images/fila.png) ![Cuánto puede usar de tu PC](docs/images/recursos.png)
 

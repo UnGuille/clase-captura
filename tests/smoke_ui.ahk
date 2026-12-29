@@ -47,7 +47,7 @@ SmokeRun() {
     app.ShowMain(true)
     app.ShowSessions(),SmokeWait(app)
     SmokeAssert(app.historyShown.Length = 20,"El historial debe incluir más de doce sesiones.")
-    app.sessionsWindow.Show("w760 h540"),Sleep(100)
+    app.sessionsWindow.Show("w868 h534"),Sleep(100)
     app.historySearch.Value := "Cliente 05",app.FilterHistory()
     SmokeAssert(app.historyShown.Length = 1,"Búsqueda incorrecta.")
     item := app.HistoryCurrent()
@@ -66,6 +66,31 @@ SmokeRun() {
     SmokeAssert(FileExist(item.path "\audio.flac"),"No se restauró el audio.")
     app.historySearch.Value := "",app.historyFilter.Choose(1),app.FilterHistory()
     SmokeAssert(app.historyShown.Length = 20,"No se conservaron las sesiones.")
+    ; Carpetas: se crean, se asignan, se renombran, se recuerdan y se quitan sin perder sesiones.
+    first := app.historyShown[1].path
+    app.OpenPicker([first]),app.pickerSearch.Value := "Cliente Norte",app.RefreshPicker(true),app.PickerAccept()
+    SmokeAssert(app.FolderOf(first) = "Cliente Norte" && IsObject(app.styleWindow),"No se creó la carpeta para la sesión.")
+    app.SetStyle("emoji","💼"),app.SetStyle("color","3EA6FF"),SmokeImage(app,app.styleWindow,"carpeta"),app.CloseStyle()
+    for item in [["Clases","🎓","4CD97B"],["Ideas","💡","FFD23F"],["Robótica","🤖","B18CFF"]]
+        app.CreateFolder(item[1],item[2],item[3])
+    for i,item in app.historyShown
+        if i > 1 && i < 14
+            app.AssignFolder([item.path],["Clases","Ideas","Robótica","Cliente Norte"][Mod(i,4)+1])
+    app.folderView := "Clases",app.FilterHistory()
+    SmokeAssert(app.historyShown.Length = 3,"El filtro de carpeta muestra " app.historyShown.Length " sesiones.")
+    app.OpenPicker([first]),app.pickerSearch.Value := "robotica",app.RefreshPicker(true)
+    SmokeAssert(app.buttons[app.pickerGrid.Hwnd].items[1].name = "Robótica","Buscar carpetas debe ignorar los acentos.")
+    app.pickerSearch.Value := "",app.RefreshPicker(true),SmokeImage(app,app.pickerWindow,"carpetas"),app.pickerWindow.Hide()
+    app.RenameFolder("Clases","Clases 2027"),app.PinFolder("Clases 2027"),app.FileNewSession("C:\demo\sesion-nueva"),app.InitFolders()
+    SmokeAssert(app.FolderOf("C:\demo\sesion-nueva") = "Clases 2027" && app.StyleOf("Clases 2027").emoji = "🎓","Las carpetas no se conservaron al releerlas.")
+    app.AssignFolder(["C:\demo\sesion-nueva"],""),app.CreateFolder("Vacía"),app.DeleteFolder("Vacía"),app.PinFolder("")
+    SmokeAssert(app.folders.Length = 4 && app.FolderOf(first) = "Cliente Norte","Quitar una carpeta no debe afectar a las demás.")
+    app.folderView := "",app.FilterHistory(),SmokeAssert(app.historyShown.Length = 20,"Organizar no debe ocultar sesiones.")
+    ; Teclas a la vista: la guía y el interruptor que las quita.
+    app.ShowKeys(),SmokeImage(app,app.keysWindow,"teclas"),app.keysWindow.Hide()
+    height := app.sizes["main"].h
+    app.ToggleKeys(0),SmokeAssert(app.sizes["main"].h = height-34 && !app.mainKeys.Visible,"Las teclas deben poder ocultarse.")
+    app.ToggleKeys(1),SmokeAssert(app.sizes["main"].h = height && app.mainKeys.Visible,"Las teclas deben volver.")
     app.HistoryOpen(),SmokeAssert(IsObject(app.review),"No se abrió el editor desde el historial.")
     app.CloseReview()
     app.OpenSettings(),app.settings.Hide()
@@ -114,6 +139,6 @@ SmokeRun() {
     for pair in [[app.main,"panel"],[app.sessionsWindow,"historial"],[app.recordingWindow,"grabacion"],[app.updateWindow,"actualizaciones"]] {
         SmokeImage(app,pair[1],pair[2])
     }
-    FileAppend("OK: inicio, historial, búsqueda, nombre, eliminación de audio, restauración, editor, ajustes, plegado, opciones de reunión, fila en segundo plano, recursos y actualización sin interrumpir tareas.",app.data "\smoke-ok.txt","UTF-8")
+    FileAppend("OK: inicio, historial, búsqueda, nombre, eliminación de audio, restauración, editor, carpetas, teclas a la vista, ajustes, plegado, opciones de reunión, fila en segundo plano, recursos y actualización sin interrumpir tareas.",app.data "\smoke-ok.txt","UTF-8")
     ExitApp(0)
 }

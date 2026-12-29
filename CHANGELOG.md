@@ -1,5 +1,12 @@
 # Cambios
 
+## Próxima versión
+
+- Las teclas están a la vista, pequeñas y al pie de cada ventana, y se hunden y se encienden al pulsarlas. **F1** abre la guía completa; ahí mismo se pueden ocultar.
+- Atajos nuevos: Ctrl + O abre un archivo y Ctrl + F tus sesiones; en el historial, Entrar, F2, F3 y Suprimir; en el editor, Ctrl + S y Ctrl + Espacio.
+- Carpetas para tus sesiones, con emoji y color. Se elige una con buscador, se crea escribiendo su nombre y se pueden mover varias sesiones a la vez. Ningún archivo cambia de lugar.
+- **Guardar aquí también las próximas** manda lo nuevo a una carpeta hasta que lo apagues; el panel muestra cuál es.
+
 ## 0.4.0 — 2026-12-28
 
 - Ya puedes grabar aunque otra grabación se esté pasando a texto. La grabación tiene preferencia y la transcripción sigue con lo que sobra.

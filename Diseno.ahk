@@ -30,7 +30,7 @@
             "stop",0xE71A,"speaker",0xE767,"screen",0xE7F4,"text",0xE8A5,"copy",0xE8C8,"play",0xE768,"save",0xE74E,"spark",0xE945,
             "notes",0xE70B,"check",0xE73E,"trash",0xE74D,"rename",0xE8AC,"refresh",0xE72C,"download",0xE896,"close",0xE711,
             "warning",0xE7BA,"region",0xE7A8,"full",0xE740,"down",0xE70D,"up",0xE70E,"restore",0xE7A7,"book",0xE82D,
-            "leaf",0xE8BE,"gauge",0xEC49,"bolt",0xE945,"cpu",0xE950,"memory",0xE964,"globe",0xE774,"game",0xE7FC,"plug",0xEBB5,"next",0xE76C,"list",0xE8FD,"wait",0xE823)
+            "leaf",0xE8BE,"gauge",0xEC49,"bolt",0xE945,"cpu",0xE950,"memory",0xE964,"globe",0xE774,"game",0xE7FC,"plug",0xEBB5,"next",0xE76C,"list",0xE8FD,"wait",0xE823,"keyboard",0xE765,"pin",0xE718,"add",0xE710,"minus",0xE738,"palette",0xE790)
     }
 
     Family(name) {
@@ -137,7 +137,7 @@
     Button(g,text,icon,x,y,width,height,callback,color := "272727",kind := "button",detail := "") {
         control := g.AddText(Format("x{} y{} w{} h{} +0xE +0x100",x,y,width,height))
         this.buttons[control.Hwnd] := {text:text,icon:icon,width:width,height:height,color:color,gui:g.Hwnd,control:control,hint:"",
-            kind:kind,detail:detail,on:0,back:"0F0F0F",item:0,key:"",percent:0,value:""}
+            kind:kind,detail:detail,on:0,back:"0F0F0F",item:0,key:"",percent:0,value:"",hints:[],vertical:false,labels:0,items:[],cols:0,row:0,top:0,sel:0,hot:0,pinned:false}
         this.PaintButton(control,text)
         if callback
             control.OnEvent("Click",callback)
@@ -188,6 +188,12 @@
             case "steps": this.PaintSteps(c,Integer(text))
             case "live": this.PaintLive(c)
             case "tips": this.PaintTips(c)
+            case "keys": this.PaintKeys(c,d)
+            case "folders": this.PaintFolders(c,d)
+            case "emojis": this.PaintEmojis(c,d)
+            case "colors": this.PaintColors(c)
+            case "tile": this.PaintTile(c,text,0,0,h)
+            case "folderchip": this.PaintChip(c,d,text)
             case "strip": this.PaintProgress(c,this.stripView,fill,true)
             case "row":
                 if IsObject(d.item)

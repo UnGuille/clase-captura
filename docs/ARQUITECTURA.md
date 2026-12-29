@@ -35,6 +35,8 @@ flowchart LR
 - `Grabacion.ahk`: pantalla/región, dispositivos y selección independiente de sonido y micrófono.
 - `Recursos.ahk`: detección del equipo y elección de cuánto puede usar la transcripción.
 - `Cola.ahk`: transcripción en segundo plano y fila de audios, independiente de la tarea en primer plano.
+- `Teclas.ahk`: teclas dibujadas en relieve, su guía y los atajos propios de cada ventana.
+- `Carpetas.ahk`: carpetas de sesiones, selector, emojis en color (Direct2D) y cuadrículas dibujadas.
 - `Actualizaciones.ahk` / `Actualizar.ps1`: comprobación diaria, descarga verificada y actualización después del cierre seguro de la interfaz.
 - `motor.py`: captura, transcripción, edición, exportación y Ollama.
 - `historial.py`: descubrimiento, migración de recientes, renombrado, papelera y restauración.
@@ -46,6 +48,8 @@ flowchart LR
 ## Persistencia y errores
 
 Cada sesión contiene `proyecto.json` y `proyecto.ini`. Los nombres visibles cambian en esos metadatos, sin renombrar archivos del usuario. El catálogo está en `%LOCALAPPDATA%\ClaseCaptura\historial.json`; se reconstruye a partir de sus raíces, preferencias y trabajos anteriores.
+
+Las carpetas son etiquetas de la interfaz: `carpetas.txt` guarda su nombre, emoji y color, y a cuál pertenece cada sesión según el nombre de su directorio. No mueven archivos ni pasan por Python, y se escriben en un temporal antes de reemplazar el anterior.
 
 Las mutaciones del historial se bloquean durante una grabación o trabajo del motor. Se comprueban las rutas antes de mover archivos y se rechazan enlaces que redirigen los elementos administrados. Una restauración con conflicto crea otra sesión, sin sobrescribir la existente.
 

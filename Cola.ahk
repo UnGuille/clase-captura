@@ -167,7 +167,7 @@
         project := IniRead(path,"estado","project","")
         if project != "" && item.project = "" {
             mine := this.project = "" && this.source = item.source
-            item.project := project
+            item.project := project,this.FileNewSession(project)
             if mine
                 this.project := project,IniWrite(project,this.config,"sesion","project"),IniWrite("",this.config,"sesion","source")
         }
@@ -232,7 +232,7 @@
 
     ; No abrir el texto encima de lo que la persona está usando.
     OtherWindowOpen() {
-        for panel in [this.recordingWindow,this.settings,this.sessionsWindow,this.queueWindow,this.resourcesWindow,this.setupWindow]
+        for panel in [this.recordingWindow,this.settings,this.sessionsWindow,this.queueWindow,this.resourcesWindow,this.setupWindow,this.pickerWindow,this.styleWindow]
             if IsObject(panel) && DllCall("IsWindowVisible","ptr",panel.Hwnd)
                 return true
         return IsObject(this.review) && (this.dirty || DllCall("IsWindowVisible","ptr",this.review.Hwnd))

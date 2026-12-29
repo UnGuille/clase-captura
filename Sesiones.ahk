@@ -5,43 +5,59 @@
             this.StartHistory()
             return
         }
-        g := Gui("+AlwaysOnTop +Resize +MinSize560x420 +Owner" this.main.Hwnd,"Historial · Captura")
+        g := Gui("+AlwaysOnTop +Resize +MinSize720x" 420+this.KeysHeight() " +Owner" this.main.Hwnd,"Historial · Captura")
         this.sessionsWindow := g, this.Dark(g)
-        title := g.AddText("x16 y16 w270 h28","Tus sesiones")
+        title := g.AddText("x16 y16 w190 h28","Tus sesiones")
         title.SetFont("s14 bold")
-        this.historyRefreshBtn := this.Button(g,"Actualizar","refresh",390,14,100,32,(*) => this.StartHistory())
-        this.historyAddBtn := this.Button(g,"Agregar","folder",500,14,144,32,(*) => this.HistoryAddFolder())
-        this.historySearch := g.AddEdit("x16 y60 w414 h32 -E0x200 Background272727 cF1F1F1")
+        ; A la izquierda las carpetas; a la derecha lo que hay en la elegida.
+        this.historySide := this.Grid(g,16,60,196,390,1,40,(*) => this.ClickSide())
+        this.historySide.OnEvent("ContextMenu",(*) => this.SideMenu())
+        this.buttons[this.historySide.Hwnd].hint := "Clic derecho en una carpeta: nombre, emoji, color y más"
+        this.historyRefreshBtn := this.Button(g,"Actualizar","refresh",590,14,124,32,(*) => this.StartHistory())
+        this.historyAddBtn := this.Button(g,"Agregar","folder",724,14,128,32,(*) => this.HistoryAddFolder())
+        this.buttons[this.historyAddBtn.Hwnd].hint := "Buscar sesiones guardadas en otro lugar de tu PC"
+        this.historySearch := this.Field(g,228,60,410)
         SendMessage(0x1501,1,StrPtr("Buscar por nombre o fecha"),this.historySearch)
-        this.historyFilter := g.AddDropDownList("x442 y60 w202 Choose1",["Todas","Con texto","Sólo audio","Papelera"])
+        this.historyFilter := g.AddDropDownList("x650 y60 w202 Choose1",["Todas","Con texto","Sólo audio","Papelera"])
         this.historySearch.OnEvent("Change",(*) => this.FilterHistory())
         this.historyFilter.OnEvent("Change",(*) => this.FilterHistory())
-        this.historyList := g.AddListView("x16 y108 w628 h264 -Hdr -Multi -Border -E0x200 Background181818 cF1F1F1",["Nombre","Fecha","Contenido"])
+        ; Con Ctrl o Mayús se eligen varias para guardarlas juntas en una carpeta.
+        this.historyList := g.AddListView("x228 y108 w624 h264 -Hdr -Border -E0x200 Background181818 cF1F1F1",["Nombre","Carpeta","Fecha","Contenido"])
+        this.historyIcons := 0
         this.historyList.OnEvent("DoubleClick",(ctrl,row) => row > 0 ? this.HistoryOpen() : 0)
         this.historyList.OnEvent("ItemSelect",(*) => this.HistorySelection())
-        this.historyStatus := g.AddText("x16 y382 w628 h44 cAAAAAA","Buscando grabaciones y transcripciones…")
-        this.historyOpenBtn := this.Button(g,"Abrir","book",16,438,150,36,(*) => this.HistoryOpen(),"FF0033")
-        this.historyRenameBtn := this.Button(g,"Renombrar","rename",176,438,150,36,(*) => this.HistoryRename())
-        this.historyDeleteBtn := this.Button(g,"Eliminar…","trash",336,438,150,36,(*) => this.HistoryDelete())
-        this.historyFilesBtn := this.Button(g,"Carpeta","folder",496,438,148,36,(*) => this.HistoryFiles())
+        this.historyList.OnEvent("ContextMenu",(ctrl,row,*) => row > 0 ? this.HistoryFolder() : 0)
+        this.historyStatus := g.AddText("x228 y382 w624 h44 cAAAAAA","Buscando grabaciones y transcripciones…")
+        this.historyOpenBtn := this.Button(g,"Abrir","book",228,438,116,36,(*) => this.HistoryOpen(),"FF0033")
+        this.historyFolderBtn := this.Button(g,"Organizar","folder",354,438,116,36,(*) => this.HistoryFolder())
+        this.historyRenameBtn := this.Button(g,"Renombrar","rename",480,438,116,36,(*) => this.HistoryRename())
+        this.historyDeleteBtn := this.Button(g,"Eliminar…","trash",606,438,116,36,(*) => this.HistoryDelete())
+        this.historyFilesBtn := this.Button(g,"Archivos","full",732,438,116,36,(*) => this.HistoryFiles())
+        this.buttons[this.historyFolderBtn.Hwnd].hint := "Guardar en una carpeta con emoji y color"
+        this.buttons[this.historyFilesBtn.Hwnd].hint := "Ver el audio y los documentos en Windows"
+        this.historyKeys := this.KeyStrip(g,16,500,836,30,[[["Enter"],"Abrir"],[["F2"],"Renombrar"],[["F3"],"Carpeta"],[["Supr"],"Eliminar"],[["F1"],"Más"]])
+        this.historyKeys.Visible := this.cfg["keys"] = "1"
         g.OnEvent("Size",(guiObj,mm,w,h) => this.ResizeHistory(mm,w,h))
         g.OnEvent("Close",(*) => g.Hide()),g.OnEvent("Escape",(*) => g.Hide())
-        this.ThemeControls(g),this.Reveal(g,"w660 h490")
+        this.ThemeControls(g),this.Reveal(g,"w868 h" 500+this.KeysHeight())
         this.FilterHistory(),this.StartHistory()
     }
 
     ResizeHistory(mm,w,h) {
         if mm = -1
             return
+        this.MoveControl(this.historyKeys,16,h-34,Min(460,w-32),30)
+        h -= this.KeysHeight()
         this.MoveControl(this.historyRefreshBtn,w-278,14,124,32)
         this.MoveControl(this.historyAddBtn,w-144,14,128,32)
-        this.historySearch.Move(16,60,w-246,32),this.historyFilter.Move(w-218,60,202)
-        this.historyList.Move(16,108,w-32,h-226)
-        this.historyList.ModifyCol(1,Max(140,w-322)),this.historyList.ModifyCol(2,140),this.historyList.ModifyCol(3,130)
-        this.historyStatus.Move(16,h-108,w-32,44)
-        width := (w-62)/4
-        for i,btn in [this.historyOpenBtn,this.historyRenameBtn,this.historyDeleteBtn,this.historyFilesBtn]
-            this.MoveControl(btn,16+(i-1)*(width+10),h-52,width,36)
+        this.MoveControl(this.historySide,16,60,196,h-76)
+        this.MoveField(this.historySearch,228,60,w-458),this.historyFilter.Move(w-218,60,202)
+        this.historyList.Move(228,108,w-244,h-226)
+        this.historyList.ModifyCol(1,Max(140,w-618)),this.historyList.ModifyCol(2,110),this.historyList.ModifyCol(3,128),this.historyList.ModifyCol(4,112)
+        this.historyStatus.Move(228,h-108,w-244,44)
+        width := (w-244-40)/5
+        for i,btn in [this.historyOpenBtn,this.historyFolderBtn,this.historyRenameBtn,this.historyDeleteBtn,this.historyFilesBtn]
+            this.MoveControl(btn,228+(i-1)*(width+10),h-52,width,36)
         DllCall("RedrawWindow","ptr",this.sessionsWindow.Hwnd,"ptr",0,"ptr",0,"uint",0x85)
     }
 
@@ -128,11 +144,20 @@
         return row > 0 && row <= this.historyShown.Length ? this.historyShown[row] : 0
     }
 
+    HistorySelected() {
+        items := [],row := 0
+        while row := this.historyList.GetNext(row)
+            if row <= this.historyShown.Length
+                items.Push(this.historyShown[row])
+        return items
+    }
+
     FilterHistory() {
         if !IsObject(this.sessionsWindow)
             return
         selected := this.HistoryCurrent(),path := IsObject(selected) ? selected.path : ""
         query := StrLower(Trim(this.historySearch.Value)),filter := this.historyFilter.Value
+        this.RefreshSide()
         this.historyLoading := true
         SendMessage(0xB,0,0,this.historyList)
         try {
@@ -144,10 +169,13 @@
                     continue
                 if filter = 3 && item.state != "Audio guardado" && item.state != "Por recuperar"
                     continue
+                folder := this.FolderOf(item.path)
+                if filter != 4 && this.folderView != "" && folder != (this.folderView = "|" ? "" : this.folderView)
+                    continue
                 if query != "" && !InStr(StrLower(item.title " " item.date),query)
                     continue
                 detail := item.deleted != "" ? (item.kind = "text" ? "Texto eliminado" : item.kind = "audio" ? "Audio eliminado" : "Sesión eliminada") : item.state
-                this.historyList.Add(,item.title,SubStr(item.date,1,16),detail)
+                this.historyList.Add("Icon" this.FolderIcon(folder),item.title,folder,SubStr(item.date,1,16),detail)
                 this.historyShown.Push(item)
                 if item.path = path
                     select := this.historyShown.Length
@@ -159,7 +187,7 @@
             DllCall("RedrawWindow","ptr",this.historyList.Hwnd,"ptr",0,"ptr",0,"uint",0x85)
             this.historyLoading := false
         }
-        this.historyStatus.Text := this.historyShown.Length " resultados · " (filter = 4 ? "Selecciona un elemento para restaurarlo." : "Doble clic para abrir. El texto y el audio se eliminan por separado.")
+        this.historyStatus.Text := this.historyShown.Length " resultados · " (filter = 4 ? "Selecciona un elemento para restaurarlo." : this.folderView != "" ? "Elige varias con Ctrl para moverlas juntas." : "Doble clic para abrir. Elige varias con Ctrl y pulsa Organizar.")
         this.HistorySelection()
     }
 
@@ -167,16 +195,19 @@
         if this.historyLoading || !IsObject(this.sessionsWindow)
             return
         item := this.HistoryCurrent(),trash := this.historyFilter.Value = 4,ready := IsObject(item) && !IsObject(this.historyTask)
+        ; Con varias elegidas sólo se organiza: abrir, renombrar o eliminar es de una en una.
+        this.Enable(this.historyFolderBtn,IsObject(item) && !trash)
+        ready := ready && this.HistorySelected().Length = 1
         this.Enable(this.historyOpenBtn,ready),this.Enable(this.historyFilesBtn,ready)
         this.Enable(this.historyRenameBtn,ready && !trash),this.Enable(this.historyDeleteBtn,ready && !trash)
-        this.historyRenameBtn.Visible := !trash,this.historyDeleteBtn.Visible := !trash
+        this.historyRenameBtn.Visible := !trash,this.historyDeleteBtn.Visible := !trash,this.historyFolderBtn.Visible := !trash
         this.SetButton(this.historyOpenBtn,trash ? "Restaurar" : "Abrir",,trash ? "restore" : "book")
         this.Enable(this.historyRefreshBtn,!IsObject(this.historyTask))
     }
 
     HistoryOpen() {
         item := this.HistoryCurrent()
-        if !IsObject(item) || IsObject(this.historyTask)
+        if !IsObject(item) || this.HistorySelected().Length > 1 || IsObject(this.historyTask)
             return
         if item.deleted != "" {
             this.StartHistory("restore",item.path)
@@ -194,7 +225,7 @@
 
     HistoryRename() {
         item := this.HistoryCurrent()
-        if !IsObject(item) || this.Busy()
+        if !IsObject(item) || this.HistorySelected().Length > 1 || this.Busy()
             return
         this.sessionsWindow.Opt("+OwnDialogs")
         answer := InputBox("El nombre cambia sólo en Captura; el archivo original conserva su nombre.","Renombrar sesión","w420 h145",item.title)
@@ -204,7 +235,7 @@
 
     HistoryDelete() {
         item := this.HistoryCurrent()
-        if !IsObject(item) || item.deleted != "" || this.Busy()
+        if !IsObject(item) || this.HistorySelected().Length > 1 || item.deleted != "" || this.Busy()
             return
         if IsObject(this.historyDeleteWnd) {
             this.Reveal(this.historyDeleteWnd)

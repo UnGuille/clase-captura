@@ -46,8 +46,14 @@ Al grabar se convierte en una píldora con el tiempo y un botón rojo para deten
 | Ctrl + Alt + F9 | Grabar o detener |
 | Ctrl + Alt + F10 | Plegar o expandir |
 | Ctrl + Alt + F11 | Recuperar el panel centrado en la pantalla principal |
+| F1 | Ver todas las teclas |
+| Ctrl + O · Ctrl + F | En el panel: abrir un archivo · tus sesiones |
+| Entrar · F2 · F3 · Suprimir | En tus sesiones: abrir · renombrar · elegir carpeta · eliminar |
+| Ctrl + S · Ctrl + Espacio | En el editor: guardar · escuchar la frase |
 
-El panel principal aparece en la barra de tareas; el micrófono es una herramienta flotante sin otra entrada en esa barra. Arrastra el título para mover el panel. Puedes redimensionar el panel principal, Ajustes, el editor y la comparación de IA desde sus bordes o esquinas. El micrófono conserva su tamaño compacto. Los controles se recolocan sobre la misma ventana. Al actualizar este diseño, el panel toma una vez el tamaño inicial de 400 × 430 píxeles lógicos.
+Las más útiles se ven al pie de cada ventana y se encienden al pulsarlas. Púlsalas con el mouse, o F1, para ver la guía completa. Si ya te las sabes, apaga ahí **Mostrar las teclas en las ventanas**; también está en Ajustes → Más → **Teclas útiles**. Los atajos siguen funcionando.
+
+El panel principal aparece en la barra de tareas; el micrófono es una herramienta flotante sin otra entrada en esa barra. Arrastra el título para mover el panel. Puedes redimensionar el panel principal, Ajustes, el editor y la comparación de IA desde sus bordes o esquinas. El micrófono conserva su tamaño compacto. Los controles se recolocan sobre la misma ventana. Al actualizar este diseño, el panel toma una vez el tamaño inicial de 400 × 430 píxeles lógicos, más 34 de alto si las teclas están a la vista.
 
 Ejecutar de nuevo el mismo archivo muestra la instancia existente sin detener su trabajo. Al actualizar, cierra primero la copia anterior desde **Salir** y vuelve a abrir el archivo; abrirlo dos veces no recarga su código. Si aún graba o guarda, espera a que termine antes de salir. Un fallo al iniciar muestra un aviso y deja `%LOCALAPPDATA%\ClaseCaptura\inicio-error.log`.
 
@@ -176,6 +182,16 @@ La interfaz está en AHK, el motor en Python y el procesamiento nativo en sus de
 Abre el icono de historial del panel. Se descubren todas las sesiones en la carpeta de salida, las carpetas anteriores, las rutas de trabajos y los antiguos recientes; ya no hay un límite de doce. Usa **Agregar** para buscar sesiones que hayas movido.
 
 Busca por nombre o fecha y filtra por **Todas**, **Con texto**, **Sólo audio** o **Papelera**. Un doble clic abre el editor si hay texto, o carga el audio para transcribir. **Renombrar** cambia el nombre visible sin mover ni renombrar el archivo original.
+
+### Carpetas con emoji y color
+
+En **Tus sesiones**, elige una o varias (con Ctrl o Mayús) y pulsa **Organizar**, F3 o el clic derecho. Escribe para buscar una carpeta, sin importar los acentos; si no existe, **Crear** la hace en ese momento y te deja ponerle un emoji y un color. Puedes pegar cualquier emoji, y **+** permite elegir cualquier color. El ícono de paleta al pasar el mouse sobre una carpeta, o su clic derecho, permite cambiarla o quitarla.
+
+A la izquierda se filtra por carpeta. La etiqueta junto al título del panel dice en cuál está la sesión abierta; púlsala para cambiarla. Con **Guardar aquí también las próximas** lo que grabes o abras después va solo a esa carpeta, hasta que lo apagues.
+
+Las carpetas son etiquetas dentro de Captura: no mueven archivos en tu disco. Quitar una carpeta conserva sus sesiones. Se guardan en `%LOCALAPPDATA%\ClaseCaptura\carpetas.txt`.
+
+### Eliminar
 
 **Eliminar…** ofrece tres opciones:
 

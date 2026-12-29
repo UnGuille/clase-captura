@@ -1,5 +1,13 @@
 # Pruebas de grabación y transcripción
 
+## Teclas a la vista y carpetas — próxima versión
+
+- **52 regresiones Python** y **21 comprobaciones del actualizador**, sin cambios en el motor.
+- Recorrido en Windows 11 con mouse y teclado simulados sobre la aplicación real y 20 sesiones ficticias: atajos de cada ventana, crear una carpeta con Entrar, emoji, color, rueda, renombrar, filtrar, mover tres sesiones a la vez y borrar letras del buscador con Suprimir sin borrar sesiones.
+- Grabación real del sonido del equipo mientras otra se transcribía, con una carpeta fijada: las tres sesiones nuevas quedaron en ella.
+- Las carpetas se conservaron al releer su archivo; la instalación limpia repite crear, asignar, filtrar, renombrar, quitar y ocultar las teclas.
+- **Sin comprobar:** Windows 10 y pantallas con otro escalado.
+
 ## Grabar mientras se transcribe y niveles de recursos — 0.4.0
 
 - **52 regresiones Python**; las nuevas cubren los tres niveles, el cambio a media transcripción, la división en frases y la corrección de tramos repetidos.
