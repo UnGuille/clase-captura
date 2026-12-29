@@ -27,6 +27,17 @@ No necesita tus claves de API: el reconocimiento se ejecuta en tu equipo.
 
 Si vienes de 0.1.x, cierra Captura e instala una vez 0.2.0 o posterior. Abre la edición instalada desde Inicio. Desde ahí, la app comprueba versiones nuevas cada día y las descarga en segundo plano. Se instala al quedar plegada y libre, con la cola vacía y los cambios guardados, y vuelve a abrir el micrófono. Puedes desactivar esta opción o instalar manualmente desde **Ajustes → Más → Actualizaciones**.
 
+### Si dice «Una directiva de Control de aplicaciones bloqueó este archivo»
+
+Ocurre en 0.5.0 y anteriores cuando Windows 11 no reconoce el instalador, que no tiene firma comercial. Tus sesiones siguen intactas y puedes seguir usando tu versión. No desactives la protección. Para pasar una vez a la versión nueva:
+
+1. Sal de Captura con el clic derecho del micrófono → **Salir**.
+2. Descarga el archivo `portable-x64.zip` de la [última versión](https://github.com/UnGuille/clase-captura/releases/latest).
+3. Extrae su contenido en `%LOCALAPPDATA%\Programs\Captura` y acepta reemplazar los archivos. No borres la carpeta: ahí está lo que ya preparaste.
+4. Abre Captura desde Inicio.
+
+Las versiones siguientes ya se actualizan sin abrir un instalador. Si Windows también bloquea estos archivos o la PC es de una organización, consulta al administrador.
+
 Si usas directamente el checkout de Git, actualiza ese código con Git; no se sobrescribe automáticamente. Instalar Captura no borra tu repositorio.
 
 ## Grabar Teams, Google Meet o Zoom

@@ -205,6 +205,6 @@ Los archivos externos importados y las copias/exportaciones hechas fuera del pro
 
 ## Actualizaciones automáticas
 
-Desde **Ajustes → Más → Actualizaciones** puedes activar o desactivar las búsquedas diarias, buscar ahora o instalar una versión ya preparada. Se verifica el origen de la release y su digest/SHA-256 antes de ejecutar el instalador. Si la app está grabando, procesando, tiene archivos en cola o ediciones sin guardar, la instalación espera. Al estar libre y plegada se cierra, instala en la misma carpeta y vuelve a abrir el micrófono. La conexión se usa para consultar GitHub y descargar el programa; no se envían grabaciones.
+Desde **Ajustes → Más → Actualizaciones** puedes activar o desactivar las búsquedas diarias, buscar ahora o instalar una versión ya preparada. Se verifica el origen de la release y su digest/SHA-256 antes de instalar el paquete, y si algo falla se conserva la versión anterior. Si la app está grabando, procesando, tiene archivos en cola o ediciones sin guardar, la instalación espera. Al estar libre y plegada se cierra, instala en la misma carpeta y vuelve a abrir el micrófono. La conexión se usa para consultar GitHub y descargar el programa; no se envían grabaciones.
 
 Las copias con `.git` se actualizan desde Git para conservar tus cambios. Si vienes de 0.1.x, instala una vez 0.2.0 o posterior para añadir el actualizador. Las versiones anteriores no pueden actualizarse automáticamente por sí mismas.

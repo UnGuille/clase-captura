@@ -25,7 +25,7 @@ $marker=Join-Path $Destino 'padre-cerrado.txt'
 $parent=Start-Process -FilePath $shell -ArgumentList ('-NoProfile -File "'+$parentScript+'"') -WindowStyle Hidden -PassThru
 $null=$parent.Handle
 & $shell -NoProfile -ExecutionPolicy Bypass -File $script -Action Apply -AppDir $app -EstadoDir $state -PendingFile $pending -ParentId $parent.Id -NoReiniciar
-if ($LASTEXITCODE -ne 0) { Get-Content -LiteralPath (Join-Path $state 'error.log'); throw 'Falló la actualización mediante el instalador publicado.' }
+if ($LASTEXITCODE -ne 0) { Get-Content -LiteralPath (Join-Path $state 'error.log'); throw 'Falló la actualización con el paquete publicado.' }
 if (-not (Test-Path -LiteralPath $marker)) { throw 'El actualizador no esperó al cierre del proceso padre.' }
 if ((Get-Content -LiteralPath (Join-Path $app 'VERSION') -Raw).Trim() -ne $metadata.version) { throw 'La versión instalada no coincide.' }
 if (-not (Test-Path -LiteralPath (Join-Path $app '.venv\conservar.txt')) -or (Get-FileHash -LiteralPath $dataFile).Hash -ne $before) { throw 'La actualización modificó datos ajenos a la aplicación.' }
