@@ -1,6 +1,6 @@
 # Pruebas de grabación y transcripción
 
-## Teclas a la vista y carpetas — próxima versión
+## Teclas a la vista y carpetas — 0.5.0
 
 - **52 regresiones Python** y **21 comprobaciones del actualizador**, sin cambios en el motor.
 - Recorrido en Windows 11 con mouse y teclado simulados sobre la aplicación real y 20 sesiones ficticias: atajos de cada ventana, crear una carpeta con Entrar, emoji, color, rueda, renombrar, filtrar, mover tres sesiones a la vez y borrar letras del buscador con Suprimir sin borrar sesiones.

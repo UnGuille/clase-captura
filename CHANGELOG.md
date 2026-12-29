@@ -1,6 +1,6 @@
 # Cambios
 
-## Próxima versión
+## 0.5.0 — 2026-12-28
 
 - Las teclas están a la vista, pequeñas y al pie de cada ventana, y se hunden y se encienden al pulsarlas. **F1** abre la guía completa; ahí mismo se pueden ocultar.
 - Atajos nuevos: Ctrl + O abre un archivo y Ctrl + F tus sesiones; en el historial, Entrar, F2, F3 y Suprimir; en el editor, Ctrl + S y Ctrl + Espacio.
